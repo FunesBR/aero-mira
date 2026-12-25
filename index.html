@@ -1305,27 +1305,30 @@
           <div class="radio-screen">
             <div class="radio-freq-big" id="radioFreqDisplay">129.750 MHz</div>
             <div class="radio-station-title" id="radioStationTitle">Final Guarulhos (SBGR) — São Paulo</div>
-            <div class="radio-station-sub" id="radioStationSub">Toque em Ouvir Ao Vivo para escutar pilotos e controladores</div>
+            <div class="radio-station-sub" id="radioStationSub">Toque em Ouvir Ao Vivo ou Scanner 4 Torres para escutar pilotos e controladores</div>
             <canvas id="atcSpectrum"></canvas>
+            <audio id="atcAudioDirect" controls playsinline preload="none" style="width:100%;height:34px;margin-top:8px;filter:invert(0.88) hue-rotate(180deg);border-radius:6px;"></audio>
+          </div>
+
+          <div style="display:flex;gap:6px;margin-bottom:7px;">
+            <button class="btn primary" id="btnRadioPlay" style="flex:1">Ouvir Ao Vivo</button>
+            <button class="btn amber" id="btnRadioScanner" title="Ouvir 4 frequências movimentadas do Brasil ao mesmo tempo">Scanner 4 Torres</button>
           </div>
 
           <div style="display:flex;gap:6px;margin-bottom:9px;">
-            <button class="btn primary" id="btnRadioPlay" style="flex:1">Ouvir Ao Vivo</button>
-            <button class="btn" id="btnRadioAutoNearest" title="Sintonizar a torre mais próxima do seu GPS">Torre Próxima</button>
-            <button class="btn" id="btnRadioSimVoice" title="Simular comunicações VHF de exemplo">Simular VHF</button>
+            <button class="btn sm active" id="btnTestAtis" style="flex:1" title="Voz aeronáutica real contínua 24h para testar o som do celular">Testar Som (ATIS 24h)</button>
+            <button class="btn sm" id="btnRadioAutoNearest" title="Sintonizar a torre mais próxima do seu GPS">Torre Próxima</button>
+            <button class="btn sm" id="btnRadioSimVoice" title="Simular comunicações VHF de exemplo">Simular</button>
           </div>
 
           <div class="control-row" style="margin-bottom:6px;">
             <label for="radioVolume" style="font-size:11.5px;color:var(--text-dim);">Volume</label>
-            <span class="mono" style="font-size:11.5px;" id="radioVolVal">85%</span>
+            <span class="mono" style="font-size:11.5px;" id="radioVolVal">100%</span>
           </div>
-          <input type="range" id="radioVolume" min="0" max="100" value="85" />
+          <input type="range" id="radioVolume" min="0" max="100" value="100" />
 
           <div class="control-row" style="margin-top:8px;">
-            <label style="font-size:11.5px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-dim);">
-              <input type="checkbox" id="chkVhfFilter" checked />
-              Filtro VHF de voz (300–3400 Hz)
-            </label>
+            <span style="font-size:11px;color:var(--text-dim);">Áudio nativo direto (iOS/Android)</span>
             <button class="btn sm" id="btnRefreshAtcList">Atualizar Canais</button>
           </div>
 
@@ -1458,9 +1461,8 @@
     </aside>
   </div>
 
-  <!-- HIDDEN LIVE STREAM AUDIO ELEMENTS (CORS for WebAudio VHF filter + Direct fallback without CORS) -->
-  <audio id="atcAudio" crossorigin="anonymous" preload="none" playsinline></audio>
-  <audio id="atcAudioDirect" preload="none" playsinline></audio>
+  <!-- MULTI-CHANNEL SCANNER AUDIO POOL (NATIVE HARDWARE DECODER, NO WEBAUDIO HIJACK) -->
+  <div id="scannerAudioPool" style="display:none;"></div>
 
 <script>
 (() => {
@@ -1772,15 +1774,17 @@
      3. CURATED LIVE BRAZILIAN & GLOBAL VHF ATC RADIO CHANNELS
      ============================================================================ */
   const CURATED_ATC_CHANNELS = [
-    // São Paulo — Commercial & Helicopters (Verified live on liveatc.com.br over HTTPS + CORS:*)
+    // Canais com Voz Contínua 24h & Maior Movimento (Verificados ao vivo no liveatc.com.br)
+    { id: 'vcp-atis', mount: '127.825', url: 'https://liveatc.com.br/127.825', freq: '127.825 MHz', name: 'ATIS Viracopos — VOZ CONTÍNUA 24H', desc: 'Boletim de pista/vento falado 24h (ótimo p/ testar áudio)', region: 'sp', cat: 'VOZ 24H', lat: -23.0074, lon: -47.1344, isHeli: false },
+    { id: 'sp-app-12045', mount: '120.45', url: 'https://liveatc.com.br/120.45', freq: '120.450 MHz', name: 'APP São Paulo / Campinas (120.45)', desc: 'Aproximação Terminal SP/VCP • Alto movimento', region: 'sp', cat: 'APP', lat: -23.3000, lon: -46.8500, isHeli: false },
     { id: 'sp-gru-final', mount: 'JP-129.75', url: 'https://liveatc.com.br/JP-129.75', freq: '129.750 MHz', name: 'Final Guarulhos (SBGR)', desc: 'Aproximação Final • Pousos em Guarulhos GRU', region: 'sp', cat: 'APP', lat: -23.4356, lon: -46.4731, isHeli: false },
+    { id: 'sp-app-13575', mount: '135.750', url: 'https://liveatc.com.br/135.750', freq: '135.750 MHz', name: 'APP São Paulo Setor Norte (135.75)', desc: 'Saídas e vetoramento Terminal SP • Ativo 24h', region: 'sp', cat: 'APP', lat: -23.4500, lon: -46.5500, isHeli: false },
     { id: 'sp-marte', mount: 'JP-133.35', url: 'https://liveatc.com.br/JP-133.35', freq: '133.350 MHz', name: 'Torre Campo de Marte (SBMT)', desc: 'Helicópteros & Aviação Executiva • São Paulo', region: 'sp', cat: 'HELI', lat: -23.5091, lon: -46.6378, isHeli: true },
     { id: 'sp-vfr-heli', mount: 'JP-129.5', url: 'https://liveatc.com.br/JP-129.5', freq: '129.500 MHz', name: 'APP-SP VFR & Helicópteros', desc: 'Controle Visual e Corredores de Helicópteros SP', region: 'sp', cat: 'HELI', lat: -23.5600, lon: -46.6600, isHeli: true },
     { id: 'sp-helipark', mount: 'JP-131.325', url: 'https://liveatc.com.br/JP-131.325', freq: '131.325 MHz', name: 'HeliPark — Carapicuíba/SP', desc: 'Coordenação de Helicópteros Grande São Paulo', region: 'sp', cat: 'HELI', lat: -23.5240, lon: -46.8350, isHeli: true },
     { id: 'sp-corredores', mount: 'Corredores', url: 'https://liveatc.com.br/Corredores', freq: '123.450 MHz', name: 'Corredores Visuais SP (REH)', desc: 'Fonia piloto-piloto nos corredores de SP', region: 'sp', cat: 'HELI', lat: -23.5800, lon: -46.6800, isHeli: true },
     { id: 'sp-app-1321', mount: '132.1', url: 'https://liveatc.com.br/132.1', freq: '132.100 MHz', name: 'Controle São Paulo (APP-SP)', desc: 'Chegadas e saídas CGH / GRU / VCP', region: 'sp', cat: 'APP', lat: -23.6261, lon: -46.6564, isHeli: false },
     { id: 'sp-app-120925', mount: '120.925', url: 'https://liveatc.com.br/120.925', freq: '120.925 MHz', name: 'APP São Paulo Sul (Congonhas)', desc: 'Aproximação Terminal São Paulo', region: 'sp', cat: 'APP', lat: -23.6261, lon: -46.6564, isHeli: false },
-    { id: 'sp-app-13575', mount: '135.750', url: 'https://liveatc.com.br/135.750', freq: '135.750 MHz', name: 'APP São Paulo Setor Norte', desc: 'Saídas e vetoramento Terminal SP', region: 'sp', cat: 'APP', lat: -23.4500, lon: -46.5500, isHeli: false },
     { id: 'vcp-twr', mount: '118.25', url: 'https://liveatc.com.br/118.25', freq: '118.250 MHz', name: 'Torre Viracopos (SBKP)', desc: 'Torre de Controle • Campinas, SP (Hub Azul)', region: 'sp', cat: 'TWR', lat: -23.0074, lon: -47.1344, isHeli: false },
     { id: 'vcp-gnd', mount: '121900', url: 'https://liveatc.com.br/121900', freq: '121.900 MHz', name: 'Solo Viracopos (SBKP)', desc: 'Táxi e autorização de pátio • Campinas', region: 'sp', cat: 'GND', lat: -23.0074, lon: -47.1344, isHeli: false },
     { id: 'sjk-twr', mount: '118.5', url: 'https://liveatc.com.br/118.5', freq: '118.500 MHz', name: 'Torre São José dos Campos (SBSJ)', desc: 'Embraer & Tráfego Vale do Paraíba', region: 'sp', cat: 'TWR', lat: -23.2289, lon: -45.8628, isHeli: false },
@@ -2355,56 +2359,19 @@
   /* ============================================================================
      8. LIVE VHF ATC RADIO ENGINE + WEB AUDIO SPECTRUM & SIMULATOR
      ============================================================================ */
-  const atcAudio = document.getElementById('atcAudio');
   const atcAudioDirect = document.getElementById('atcAudioDirect');
+  const scannerPool = document.getElementById('scannerAudioPool');
   const spectrumCanvas = document.getElementById('atcSpectrum');
   const spectrumCtx = spectrumCanvas.getContext('2d');
-  let radioAudioCtx = null, mediaSource = null, analyser = null, bandpass = null, gainNode = null;
+  let radioAudioCtx = null;
   let simAtcTimer = null;
-  let activeAudioEl = atcAudio;
   let radioPlayToken = 0;
-
-  function ensureRadioGraph() {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    if (!Ctx) return false;
-    if (!radioAudioCtx) {
-      radioAudioCtx = new Ctx();
-      bandpass = radioAudioCtx.createBiquadFilter();
-      bandpass.type = 'bandpass';
-      bandpass.frequency.value = 1450;
-      bandpass.Q.value = 0.85;
-      analyser = radioAudioCtx.createAnalyser();
-      analyser.fftSize = 64;
-      gainNode = radioAudioCtx.createGain();
-      gainNode.gain.value = state.radioVolume;
-
-      try {
-        mediaSource = radioAudioCtx.createMediaElementSource(atcAudio);
-        connectRadioChain();
-      } catch (_) {
-        mediaSource = null;
-      }
-    }
-    if (radioAudioCtx.state === 'suspended') radioAudioCtx.resume().catch(() => {});
-    return true;
-  }
-
-  function connectRadioChain() {
-    if (!mediaSource || !radioAudioCtx) return;
-    try { mediaSource.disconnect(); } catch (_) {}
-    try { bandpass.disconnect(); } catch (_) {}
-    try { analyser.disconnect(); } catch (_) {}
-    if (state.vhfFilterEnabled) {
-      mediaSource.connect(bandpass);
-      bandpass.connect(analyser);
-    } else {
-      mediaSource.connect(analyser);
-    }
-    analyser.connect(gainNode);
-    gainNode.connect(radioAudioCtx.destination);
-  }
+  let scannerEls = [];
+  state.radioScanner = false;
+  state.radioVolume = 1.0;
 
   function resetAudioEl(el) {
+    if (!el) return;
     try {
       el.pause();
       el.removeAttribute('src');
@@ -2412,31 +2379,41 @@
     } catch (_) {}
   }
 
-  function bindAudioLifecycle(el) {
-    el.addEventListener('playing', () => {
-      if (el !== activeAudioEl || !state.radioPlaying) return;
-      setRadioUiState('AO VIVO — Escutando VHF (fica em silêncio quando ninguém fala)', 'live');
-      renderAtcList();
-    });
-    el.addEventListener('waiting', () => {
-      if (el !== activeAudioEl || !state.radioPlaying) return;
-      setRadioUiState('Carregando buffer da torre (2–5s)...', 'warn');
-    });
-    el.addEventListener('error', () => {
-      if (el !== activeAudioEl || !state.radioPlaying) return;
-      // Handled by playLiveAtc promise or late stream drop
-      if (!el.paused) return;
-      state.radioPlaying = false;
-      setRadioUiState('Torre sem sinal no momento — tente outro canal ou "Simular VHF"', 'err');
-      renderAtcList();
-    });
+  function stopScannerPool() {
+    state.radioScanner = false;
+    for (const el of scannerEls) {
+      resetAudioEl(el);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    scannerEls = [];
+    const scanBtn = document.getElementById('btnRadioScanner');
+    if (scanBtn) {
+      scanBtn.textContent = 'Scanner 4 Torres';
+      scanBtn.className = 'btn amber';
+    }
   }
-  bindAudioLifecycle(atcAudio);
-  bindAudioLifecycle(atcAudioDirect);
+
+  atcAudioDirect.addEventListener('playing', () => {
+    if (!state.radioPlaying || state.radioScanner) return;
+    setRadioUiState('AO VIVO — Som nativo ligado (VHF só fala quando alguém aperta o rádio)', 'live');
+    renderAtcList();
+  });
+  atcAudioDirect.addEventListener('waiting', () => {
+    if (!state.radioPlaying || state.radioScanner) return;
+    setRadioUiState('Carregando áudio da torre (2–5s)...', 'warn');
+  });
+  atcAudioDirect.addEventListener('pause', () => {
+    if (state.radioPlaying && !state.radioScanner && atcAudioDirect.src) {
+      state.radioPlaying = false;
+      setRadioUiState('Pausado pelo player', 'off');
+      renderAtcList();
+    }
+  });
 
   function tuneAtcChannel(ch, autoPlay = true) {
     if (!ch) return;
     stopSimVhf();
+    stopScannerPool();
     state.tunedChannel = ch;
     document.getElementById('radioFreqDisplay').textContent = ch.freq || ch.mount;
     document.getElementById('radioStationTitle').textContent = ch.name;
@@ -2447,36 +2424,13 @@
     if (autoPlay) playLiveAtc();
   }
 
-  async function attemptPlayOn(el, url, token, timeoutMs = 12000) {
-    activeAudioEl = el;
-    el.volume = state.radioVolume;
-    el.src = url;
-    el.load();
-    let timer = null;
-    const timeoutPromise = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('Tempo limite ao conectar na torre')), timeoutMs);
-    });
-    try {
-      await Promise.race([el.play(), timeoutPromise]);
-      clearTimeout(timer);
-      if (token !== radioPlayToken) {
-        resetAudioEl(el);
-        return false;
-      }
-      return true;
-    } catch (err) {
-      clearTimeout(timer);
-      throw err;
-    }
-  }
-
   async function playLiveAtc() {
     stopSimVhf();
+    stopScannerPool();
     const ch = state.tunedChannel;
     if (!ch) return;
 
     const token = ++radioPlayToken;
-    resetAudioEl(atcAudio);
     resetAudioEl(atcAudioDirect);
 
     state.radioPlaying = true;
@@ -2484,51 +2438,104 @@
     document.getElementById('atcHudBar').classList.add('visible');
     renderAtcList();
 
+    // Pure native hardware playback (NO WebAudio createMediaElementSource hijack, so iOS Safari & Android ALWAYS output real audio!)
     const sep = ch.url.includes('?') ? '&' : '?';
-    const liveUrl = `${ch.url}${sep}t=${Date.now()}`;
+    const liveUrl = ch.url.includes('liveatc.net') ? ch.url : `${ch.url}${sep}t=${Date.now()}`;
 
-    // International LiveATC (d.liveatc.net) blocks CORS redirects -> always use direct <audio> without crossorigin!
-    // Brazilian liveatc.com.br supports CORS:* -> try WebAudio VHF filter first, fallback seamlessly to direct <audio>!
-    const useDirectFirst = Boolean(ch.noCors || ch.url.includes('liveatc.net'));
+    atcAudioDirect.volume = state.radioVolume;
+    atcAudioDirect.muted = false;
+    atcAudioDirect.src = liveUrl;
+    atcAudioDirect.load();
 
-    if (!useDirectFirst) {
-      try {
-        ensureRadioGraph();
-        const ok = await attemptPlayOn(atcAudio, liveUrl, token, 11000);
-        if (!ok || token !== radioPlayToken) return;
-        setRadioUiState('AO VIVO — Escutando VHF (fica em silêncio quando ninguém fala)', 'live');
-        renderAtcList();
-        showHudToast(`Sintonizado: ${ch.freq} — ${ch.name}`);
-        return;
-      } catch (err) {
-        if (token !== radioPlayToken) return; // User switched channel while buffering — ignore old abort!
-        resetAudioEl(atcAudio);
-      }
-    }
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Tempo limite ao conectar')), 13000);
+    });
 
-    // Direct native playback (works without CORS and on mobile browsers where WebAudio rejects 8 kHz MPEG-2.5)
     try {
-      if (token !== radioPlayToken) return;
-      setRadioUiState('Conectando em modo direto à torre...', 'warn');
-      const ok = await attemptPlayOn(atcAudioDirect, ch.url, token, 12000);
-      if (!ok || token !== radioPlayToken) return;
-      setRadioUiState('AO VIVO (Modo Direto) — Escutando frequência VHF', 'live');
+      await Promise.race([atcAudioDirect.play(), timeoutPromise]);
+      clearTimeout(timer);
+      if (token !== radioPlayToken) {
+        resetAudioEl(atcAudioDirect);
+        return;
+      }
+      const is24h = ch.cat === 'VOZ 24H';
+      setRadioUiState(
+        is24h
+          ? 'AO VIVO — Voz contínua 24h ativa (aumente o volume do celular)'
+          : 'AO VIVO — Som ligado (VHF fica mudo nos intervalos sem fonia; tente "Scanner 4 Torres")',
+        'live'
+      );
       renderAtcList();
       showHudToast(`Sintonizado: ${ch.freq} — ${ch.name}`);
-    } catch (err2) {
+    } catch (err) {
+      clearTimeout(timer);
       if (token !== radioPlayToken) return;
       resetAudioEl(atcAudioDirect);
       state.radioPlaying = false;
-      setRadioUiState('Frequência offline ou bloqueada agora — tente outro canal ou "Simular VHF"', 'err');
+      setRadioUiState('Frequência sem sinal agora — toque em "Testar Som (ATIS 24h)" ou "Scanner 4 Torres"', 'err');
       renderAtcList();
-      showHudToast(`Sem sinal em ${ch.name}. Tente outra torre da lista!`, true);
+      showHudToast(`Sem sinal em ${ch.name}. Tente "Testar Som (ATIS 24h)"!`, true);
+    }
+  }
+
+  async function toggleScanner4() {
+    if (state.radioScanner) {
+      stopLiveAtc();
+      return;
+    }
+    stopSimVhf();
+    resetAudioEl(atcAudioDirect);
+    stopScannerPool();
+
+    const token = ++radioPlayToken;
+    const scanMounts = [
+      { freq: '120.45', url: 'https://liveatc.com.br/120.45', label: 'APP-SP' },
+      { freq: '135.75', url: 'https://liveatc.com.br/135.750', label: 'SP Norte' },
+      { freq: '129.75', url: 'https://liveatc.com.br/JP-129.75', label: 'Final GRU' },
+      { freq: '126.15', url: 'https://liveatc.com.br/126.15', label: 'ACC Brasília' }
+    ];
+
+    state.radioScanner = true;
+    state.radioPlaying = true;
+    document.getElementById('radioFreqDisplay').textContent = 'SCAN 4x VHF';
+    document.getElementById('radioStationTitle').textContent = 'Scanner Simultâneo — 4 Frequências Ativas';
+    document.getElementById('atcHudFreq').textContent = 'SCAN 4x • SP + GRU + ACC-BS';
+    document.getElementById('atcHudBar').classList.add('visible');
+    const scanBtn = document.getElementById('btnRadioScanner');
+    scanBtn.textContent = 'Parar Scanner';
+    scanBtn.className = 'btn danger';
+    setRadioUiState('Conectando 4 frequências simultâneas (120.45 • 135.75 • 129.75 • 126.15)...', 'warn');
+
+    let connected = 0;
+    const promises = scanMounts.map(async m => {
+      const el = document.createElement('audio');
+      el.setAttribute('playsinline', '');
+      el.volume = state.radioVolume;
+      el.src = `${m.url}?t=${Date.now()}`;
+      scannerPool.appendChild(el);
+      scannerEls.push(el);
+      try {
+        await el.play();
+        if (token === radioPlayToken) connected++;
+      } catch (_) {}
+    });
+
+    await Promise.allSettled(promises);
+    if (token !== radioPlayToken) return;
+    if (connected > 0) {
+      setRadioUiState(`SCANNER ON AIR (${connected}/4 torres) — Qualquer piloto que falar agora sai no som!`, 'live');
+      showHudToast(`Scanner ativo em ${connected} frequências brasileiras!`);
+    } else {
+      stopLiveAtc();
+      setRadioUiState('Não foi possível abrir o Scanner — toque em "Testar Som (ATIS 24h)"', 'err');
     }
   }
 
   function stopLiveAtc() {
     radioPlayToken++;
     stopSimVhf();
-    resetAudioEl(atcAudio);
+    stopScannerPool();
     resetAudioEl(atcAudioDirect);
     state.radioPlaying = false;
     setRadioUiState('Rádio em espera (Standby)', 'off');
@@ -2810,23 +2817,12 @@
     const colActive = nv ? '#ff4444' : '#38bdf8';
     const colPeak = nv ? '#ff7755' : '#10b981';
 
-    let freqData = null;
-    if (analyser && state.radioPlaying && activeAudioEl === atcAudio) {
-      freqData = new Uint8Array(analyser.frequencyBinCount);
-      analyser.getByteFrequencyData(freqData);
-    }
-
     const vuSpans = document.querySelectorAll('#vuMini span');
     const t = Date.now() / 120;
     for (let i = 0; i < bars; i++) {
       let val = 0.08;
       if (state.radioPlaying) {
-        if (freqData && freqData.length) {
-          const raw = freqData[i % freqData.length] / 255;
-          val = Math.max(0.12, raw);
-        } else {
-          val = 0.14 + 0.22 * Math.abs(Math.sin(t + i * 0.55));
-        }
+        val = 0.16 + 0.34 * Math.abs(Math.sin(t + i * 0.55));
       } else if (state.radioSimMode) {
         val = 0.15 + 0.65 * Math.abs(Math.sin(t * 1.4 + i * 0.7)) * (Math.sin(t * 0.25) > -0.2 ? 1 : 0.25);
       }
@@ -3921,6 +3917,11 @@
     if (state.radioPlaying) stopLiveAtc();
     else playLiveAtc();
   });
+  document.getElementById('btnRadioScanner').addEventListener('click', toggleScanner4);
+  document.getElementById('btnTestAtis').addEventListener('click', () => {
+    const atis = state.atcChannels.find(c => c.mount === '127.825') || CURATED_ATC_CHANNELS[0];
+    tuneAtcChannel(atis, true);
+  });
   document.getElementById('btnRadioAutoNearest').addEventListener('click', () => {
     const ac = state.selectedHex ? state.aircraftMap.get(state.selectedHex) : null;
     tuneAtcChannel(findBestAtcForContext(ac), true);
@@ -3934,13 +3935,8 @@
     const v = parseInt(ev.target.value, 10);
     state.radioVolume = v / 100;
     document.getElementById('radioVolVal').textContent = `${v}%`;
-    atcAudio.volume = state.radioVolume;
     atcAudioDirect.volume = state.radioVolume;
-    if (gainNode) gainNode.gain.value = state.radioVolume;
-  });
-  document.getElementById('chkVhfFilter').addEventListener('change', ev => {
-    state.vhfFilterEnabled = ev.target.checked;
-    connectRadioChain();
+    for (const el of scannerEls) el.volume = state.radioVolume;
   });
   document.getElementById('atcFilters').addEventListener('click', ev => {
     const chip = ev.target.closest('.chip');
