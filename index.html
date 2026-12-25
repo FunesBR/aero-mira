@@ -1,0 +1,3975 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05080f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="AeroMira — Mira celeste AR com acelerômetro, bússola, GPS, radar ADS-B ao vivo para aviões e helicópteros e rádio ao vivo da Torre (ATC)." />
+  <title>AeroMira — Mira Celeste de Aviões, Helicópteros e Torre ATC</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305080f'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%2338bdf8' stroke-width='2.5'/%3E%3Cpath d='M32 14l4 13 12 5v4l-12-2.5-1.5 11 5 3.5v3l-7.5-2-7.5 2v-3l5-3.5-1.5-11-12 2.5v-4l12-5z' fill='%23f59e0b'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root {
+      --bg-void: #05080f;
+      --bg-panel: rgba(10, 16, 28, 0.94);
+      --bg-card: rgba(16, 25, 42, 0.88);
+      --bg-card-hover: rgba(24, 38, 62, 0.96);
+      --border-subtle: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(56, 189, 248, 0.38);
+      --text-main: #f1f5f9;
+      --text-dim: #94a3b8;
+      --text-muted: #64748b;
+      --accent-cyan: #38bdf8;
+      --accent-amber: #f59e0b;
+      --accent-green: #10b981;
+      --accent-heli: #34d399;
+      --accent-red: #ef4444;
+      --hud-primary: #38bdf8;
+      --hud-target: #f59e0b;
+      --hud-lock: #10b981;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+    }
+
+    body.night-vision {
+      --bg-void: #000000;
+      --bg-panel: rgba(18, 2, 2, 0.96);
+      --bg-card: rgba(34, 4, 4, 0.92);
+      --bg-card-hover: rgba(52, 8, 8, 0.96);
+      --border-subtle: rgba(239, 68, 68, 0.26);
+      --border-strong: rgba(255, 59, 59, 0.56);
+      --text-main: #ff5c5c;
+      --text-dim: #c93b3b;
+      --text-muted: #8a2424;
+      --accent-cyan: #ff3b3b;
+      --accent-amber: #ff6b4a;
+      --accent-green: #ff4444;
+      --accent-heli: #ff7a59;
+      --accent-red: #ff2222;
+      --hud-primary: #ff3333;
+      --hud-target: #ff6644;
+      --hud-lock: #ff2222;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-void);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.4;
+      user-select: none;
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-columns: 1fr 410px;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+    }
+
+    /* VIEWPORT (SKY RETICLE) */
+    .viewport-pane {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #0c172a 0%, #05080f 75%);
+      touch-action: none;
+    }
+
+    body.night-vision .viewport-pane {
+      background: #000000;
+    }
+
+    #cameraFeed {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: none;
+      opacity: 0.62;
+      filter: contrast(1.06) brightness(0.9);
+    }
+
+    body.night-vision #cameraFeed {
+      filter: grayscale(1) sepia(1) hue-rotate(-50deg) saturate(5) brightness(0.45);
+    }
+
+    #skyCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    #skyCanvas:active {
+      cursor: grabbing;
+    }
+
+    /* TOP HUD BAR */
+    .hud-top {
+      position: absolute;
+      top: max(10px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-chip-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(6, 11, 22, 0.80);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      color: var(--text-main);
+      white-space: nowrap;
+    }
+
+    body.night-vision .hud-pill {
+      background: rgba(20, 2, 2, 0.90);
+    }
+
+    .hud-pill .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      flex-shrink: 0;
+    }
+
+    .hud-pill .dot.warn { background: var(--accent-amber); }
+    .hud-pill .dot.off { background: var(--text-muted); }
+    .hud-pill .dot.red {
+      background: var(--accent-red);
+      box-shadow: 0 0 8px var(--accent-red);
+      animation: pulseDot 1.3s infinite;
+    }
+    .hud-pill .dot.live {
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* GUIDANCE BANNER */
+    .guidance-banner {
+      position: absolute;
+      top: max(62px, calc(env(safe-area-inset-top) + 54px));
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: min(92%, 470px);
+      padding: 8px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(6, 11, 22, 0.84);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-strong);
+      text-align: center;
+      z-index: 10;
+      pointer-events: auto;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .guidance-banner.locked {
+      border-color: var(--accent-green);
+      background: rgba(6, 36, 26, 0.88);
+    }
+
+    body.night-vision .guidance-banner.locked {
+      background: rgba(45, 5, 5, 0.92);
+    }
+
+    .guidance-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent-amber);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .guidance-banner.locked .guidance-title {
+      color: var(--accent-green);
+    }
+
+    .guidance-instruction {
+      margin-top: 2px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .guidance-sub {
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+    }
+
+    /* MINI ALL-SKY POLAR RADAR */
+    .radar-wrap {
+      position: absolute;
+      right: 14px;
+      bottom: max(74px, calc(env(safe-area-inset-bottom) + 66px));
+      width: 130px;
+      height: 130px;
+      border-radius: 50%;
+      background: rgba(5, 10, 20, 0.84);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(8px);
+      z-index: 10;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    }
+
+    #radarCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* FLOATING LIVE ATC RADIO MINI-BAR ON HUD */
+    .atc-hud-bar {
+      position: absolute;
+      left: 14px;
+      bottom: max(74px, calc(env(safe-area-inset-bottom) + 66px));
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: var(--radius-md);
+      background: rgba(6, 13, 24, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.42);
+      z-index: 12;
+      max-width: min(320px, calc(100% - 156px));
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .atc-hud-bar.visible {
+      display: flex;
+    }
+
+    .atc-hud-bar.playing {
+      border-color: var(--accent-green);
+    }
+
+    .atc-hud-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .atc-hud-freq {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .atc-hud-status {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .vu-mini {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 18px;
+      width: 24px;
+      flex-shrink: 0;
+    }
+
+    .vu-mini span {
+      flex: 1;
+      background: var(--accent-green);
+      border-radius: 2px;
+      height: 20%;
+      transition: height 0.08s linear;
+    }
+
+    /* BOTTOM HUD ACTION BAR */
+    .hud-bottom {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 14;
+      pointer-events: none;
+    }
+
+    .hud-bottom > * {
+      pointer-events: auto;
+    }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: rgba(11, 18, 32, 0.90);
+      color: var(--text-main);
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn.primary {
+      background: rgba(14, 116, 144, 0.34);
+      border-color: var(--accent-cyan);
+      color: var(--text-main);
+    }
+
+    .btn.active {
+      background: rgba(16, 185, 129, 0.25);
+      border-color: var(--accent-green);
+      color: var(--text-main);
+    }
+
+    .btn.amber {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--accent-amber);
+      color: var(--text-main);
+    }
+
+    .btn.danger {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: var(--accent-red);
+      color: var(--text-main);
+    }
+
+    .btn.sm {
+      padding: 5px 9px;
+      font-size: 11.5px;
+    }
+
+    .btn.mobile-only {
+      display: none;
+    }
+
+    /* SIDE PANEL */
+    .side-pane {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border-subtle);
+      overflow: hidden;
+      z-index: 20;
+    }
+
+    .side-header {
+      padding: 13px 15px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: rgba(56, 189, 248, 0.14);
+      display: grid;
+      place-items: center;
+      color: var(--accent-cyan);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 8px 12px;
+      gap: 6px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-dim);
+      padding: 7px 6px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .tab-btn.active {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border-color: var(--border-strong);
+    }
+
+    .tab-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px 24px;
+      display: none;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin: 12px 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-label:first-child {
+      margin-top: 2px;
+    }
+
+    .filter-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .chip {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: transparent;
+      color: var(--text-dim);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: var(--accent-cyan);
+      color: var(--text-main);
+    }
+
+    .chip.heli-chip.active {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: var(--accent-heli);
+      color: var(--accent-heli);
+    }
+
+    /* SELECTED AIRCRAFT FULL INSPECTOR */
+    .flight-inspector {
+      background: linear-gradient(180deg, rgba(16, 30, 52, 0.96), rgba(10, 18, 32, 0.96));
+      border: 1px solid var(--accent-cyan);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .flight-inspector.visible {
+      display: block;
+    }
+
+    body.night-vision .flight-inspector {
+      background: rgba(30, 4, 4, 0.96);
+    }
+
+    .inspector-photo {
+      width: 100%;
+      height: 128px;
+      object-fit: cover;
+      border-radius: var(--radius-sm);
+      margin-bottom: 9px;
+      border: 1px solid var(--border-subtle);
+      display: none;
+    }
+
+    .route-box {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 8px;
+      margin: 10px 0;
+      padding: 10px;
+      border-radius: var(--radius-sm);
+      background: rgba(5, 8, 15, 0.62);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .route-airport {
+      min-width: 0;
+    }
+
+    .route-airport.dest {
+      text-align: right;
+    }
+
+    .route-code {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--text-main);
+      line-height: 1.1;
+    }
+
+    .route-city {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent-cyan);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .route-ap-name {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .route-arrow {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      color: var(--accent-amber);
+      font-size: 10px;
+      font-family: var(--font-mono);
+    }
+
+    .route-progress-track {
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      overflow: hidden;
+      margin: 6px 0 8px;
+    }
+
+    .route-progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-amber));
+      border-radius: 999px;
+      width: 50%;
+      transition: width 0.3s ease;
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+      margin-bottom: 9px;
+    }
+
+    .spec-item {
+      background: rgba(5, 8, 15, 0.48);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 6px 8px;
+    }
+
+    .spec-item .k {
+      font-size: 10px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .spec-item .v {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* AIRCRAFT CARDS */
+    .flight-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 10px 11px;
+      margin-bottom: 8px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+      cursor: pointer;
+    }
+
+    .flight-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+    }
+
+    .flight-card.selected {
+      border-color: var(--accent-amber);
+      background: rgba(245, 158, 11, 0.10);
+    }
+
+    .flight-card.heli {
+      border-left: 3px solid var(--accent-heli);
+    }
+
+    .flight-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .flight-callsign {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .flight-airline {
+      font-size: 11.5px;
+      color: var(--text-dim);
+      margin-top: 1px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .badge.plane {
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent-cyan);
+    }
+
+    .badge.heli {
+      background: rgba(16, 185, 129, 0.20);
+      color: var(--accent-heli);
+    }
+
+    .badge.amber {
+      background: rgba(245, 158, 11, 0.18);
+      color: var(--accent-amber);
+    }
+
+    .badge.live {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+    }
+
+    .badge.muted {
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text-dim);
+    }
+
+    .flight-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+      margin: 7px 0;
+      padding: 6px 7px;
+      border-radius: var(--radius-sm);
+      background: rgba(5, 8, 15, 0.45);
+      font-size: 11px;
+    }
+
+    .metric-label {
+      display: block;
+      font-size: 9.5px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .metric-val {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .flight-subline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-dim);
+    }
+
+    /* ATC RADIO RECEIVER PANEL */
+    .radio-deck {
+      background: linear-gradient(180deg, rgba(13, 24, 42, 0.96), rgba(7, 13, 24, 0.96));
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .radio-screen {
+      background: rgba(3, 7, 14, 0.88);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+
+    .radio-freq-big {
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--accent-cyan);
+      letter-spacing: 0.03em;
+    }
+
+    .radio-station-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-main);
+      margin-top: 2px;
+    }
+
+    .radio-station-sub {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    #atcSpectrum {
+      width: 100%;
+      height: 44px;
+      display: block;
+      margin-top: 8px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.55);
+    }
+
+    .atc-channel-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .atc-channel-card:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-card-hover);
+    }
+
+    .atc-channel-card.tuned {
+      border-color: var(--accent-green);
+      background: rgba(16, 185, 129, 0.12);
+    }
+
+    .atc-log-box {
+      margin-top: 8px;
+      padding: 8px 9px;
+      border-radius: var(--radius-sm);
+      background: rgba(3, 7, 14, 0.72);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      max-height: 112px;
+      overflow-y: auto;
+      display: none;
+    }
+
+    .atc-log-box.visible {
+      display: block;
+    }
+
+    /* TELEMETRY & CONTROLS */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .tele-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+    }
+
+    .tele-box .k {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .tele-box .v {
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text-main);
+    }
+
+    .control-group {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 11px 12px;
+      margin-bottom: 10px;
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .control-row:last-child {
+      margin-bottom: 0;
+    }
+
+    select, input[type="number"], input[type="search"] {
+      width: 100%;
+      background: rgba(5, 8, 15, 0.78);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-main);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-cyan);
+    }
+
+    .hint-box {
+      font-size: 12px;
+      color: var(--text-dim);
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 9px 10px;
+      margin-top: 8px;
+      line-height: 1.45;
+    }
+
+    .close-sheet-btn {
+      display: none;
+    }
+
+    /* MOBILE RESPONSIVE DRAWER */
+    @media (max-width: 920px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+
+      .guidance-banner {
+        top: max(84px, calc(env(safe-area-inset-top) + 78px));
+        padding: 7px 11px;
+      }
+
+      .hud-bottom {
+        left: 10px;
+        right: 10px;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+      }
+
+      .hud-actions {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        scrollbar-width: none;
+        gap: 4px;
+        justify-content: space-between;
+      }
+
+      .hud-actions::-webkit-scrollbar { display: none; }
+
+      .hud-actions .btn {
+        flex: 1 1 0;
+        padding: 7px 3px;
+        font-size: 10.5px;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .hud-actions .btn svg {
+        width: 12px;
+        height: 12px;
+        flex-shrink: 0;
+      }
+
+      .btn.mobile-only {
+        display: flex;
+        width: 100%;
+        padding: 10px 14px;
+        font-size: 13px;
+        pointer-events: auto;
+      }
+
+      .radar-wrap {
+        width: 94px;
+        height: 94px;
+        right: 10px;
+        bottom: max(108px, calc(env(safe-area-inset-bottom) + 102px));
+      }
+
+      .atc-hud-bar {
+        left: 10px;
+        bottom: max(108px, calc(env(safe-area-inset-bottom) + 102px));
+        max-width: calc(100% - 116px);
+      }
+
+      #hudToast {
+        bottom: max(210px, calc(env(safe-area-inset-bottom) + 204px)) !important;
+      }
+
+      .side-pane {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 84dvh;
+        background: #0a101c;
+        border-left: none;
+        border-top: 1px solid var(--border-strong);
+        border-radius: 18px 18px 0 0;
+        transform: translateY(105%);
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+        box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.78);
+      }
+
+      body.night-vision .side-pane {
+        background: #140202;
+      }
+
+      .side-pane.open {
+        transform: translateY(0);
+      }
+
+      .close-sheet-btn {
+        display: inline-flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- MAIN OPTICAL SKY RETICLE VIEWPORT -->
+    <main class="viewport-pane" id="viewportPane">
+      <video id="cameraFeed" autoplay playsinline muted></video>
+      <canvas id="skyCanvas"></canvas>
+
+      <!-- TOP STATUS PILLS -->
+      <div class="hud-top">
+        <div class="hud-chip-group">
+          <div class="hud-pill" id="gpsPill" title="Localização do observador">
+            <span class="dot warn" id="gpsDot"></span>
+            <span id="gpsLabel">São Paulo, SP</span>
+          </div>
+          <div class="hud-pill" id="trafficPill" title="Aeronaves detectadas no raio ADS-B">
+            <span class="dot live" id="trafficDot"></span>
+            <span id="trafficLabel">Conectando ADS-B...</span>
+          </div>
+        </div>
+        <div class="hud-chip-group">
+          <div class="hud-pill mono" id="clockPill">--:--:--</div>
+          <div class="hud-pill" id="sensorPill">
+            <span class="dot off" id="sensorDot"></span>
+            <span id="sensorLabel">Arraste o céu</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TARGET GUIDANCE BANNER -->
+      <div class="guidance-banner" id="guidanceBanner">
+        <div class="guidance-title" id="guidanceTitle">APONTAR PARA O CÉU • AEROMIRA</div>
+        <div class="guidance-instruction" id="guidanceInstruction">Toque em um avião/helicóptero na tela ou ative os sensores</div>
+        <div class="guidance-sub" id="guidanceSub">Buscando tráfego aéreo ADS-B ao vivo...</div>
+      </div>
+
+      <!-- FLOATING LIVE ATC RADIO BAR -->
+      <div class="atc-hud-bar" id="atcHudBar">
+        <div class="vu-mini" id="vuMini">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div class="atc-hud-meta">
+          <div class="atc-hud-freq mono" id="atcHudFreq">129.750 MHz • Final GRU</div>
+          <div class="atc-hud-status" id="atcHudStatus">Pronto para sintonizar</div>
+        </div>
+        <button class="btn sm primary" id="btnHudRadioToggle" title="Ligar/Pausar Rádio ATC">Ouvir</button>
+      </div>
+
+      <!-- MINI ALL-SKY POLAR RADAR -->
+      <div class="radar-wrap" id="radarWrap" title="Radar 360° (centro = Zênite acima de você). Toque para mirar no alvo selecionado.">
+        <canvas id="radarCanvas"></canvas>
+      </div>
+
+      <!-- HUD TOAST -->
+      <div id="hudToast" style="position:absolute;left:50%;bottom:max(78px,calc(env(safe-area-inset-bottom) + 70px));transform:translateX(-50%);padding:8px 14px;border-radius:10px;background:rgba(6,36,26,0.92);border:1px solid var(--accent-green);color:var(--text-main);font-size:12.5px;font-weight:600;z-index:15;pointer-events:none;opacity:0;transition:opacity 0.22s ease;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;"></div>
+
+      <!-- BOTTOM CONTROLS -->
+      <div class="hud-bottom">
+        <div class="hud-actions">
+          <button class="btn primary" id="btnSensors" title="Ativar acelerômetro, giroscópio e bússola do celular">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="2"/></svg>
+            <span id="btnSensorsText">Sensores</span>
+          </button>
+          <button class="btn" id="btnCamera" title="Sobrepor mira na câmera traseira (AR)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span>AR</span>
+          </button>
+          <button class="btn" id="btnHudAtc" title="Abrir ou sintonizar o rádio ao vivo da Torre (ATC)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+            <span id="btnHudAtcText">ATC</span>
+          </button>
+          <button class="btn" id="btnHudCalibrate" title="Aponte o celular para o Sol ou a Lua real para alinhar a bússola">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2"/></svg>
+            <span id="btnHudCalText">Sol/Lua</span>
+          </button>
+          <button class="btn" id="btnNight" title="Modo visão noturna vermelho">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            <span>Noturno</span>
+          </button>
+          <button class="btn" id="btnSlewTarget" title="Centralizar mira no alvo selecionado">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+            <span>Alvo</span>
+          </button>
+        </div>
+
+        <button class="btn amber mobile-only" id="btnOpenSheet">
+          Voos, Helicópteros &amp; Torre ATC
+        </button>
+      </div>
+    </main>
+
+    <!-- SIDE INSPECTOR / MOBILE SHEET -->
+    <aside class="side-pane" id="sidePane">
+      <div class="side-header">
+        <div class="brand">
+          <div class="brand-icon">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M12 2l2.5 7.5L22 12v2.5l-7.5-1.8-.9 6.3 3.4 2.2V23l-5-1.4L7 23v-1.8l3.4-2.2-.9-6.3L2 14.5V12l7.5-2.5z"/>
+            </svg>
+          </div>
+          <div>
+            <h1>AeroMira</h1>
+            <p>Mira AR de Aviões, Helicópteros &amp; Rádio ATC</p>
+          </div>
+        </div>
+        <button class="btn sm close-sheet-btn" id="btnCloseSheet">Fechar</button>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="flights">No Céu</button>
+        <button class="tab-btn" data-tab="atc">Torre ATC</button>
+        <button class="tab-btn" data-tab="sensors">Sensores</button>
+      </div>
+
+      <!-- TAB 1: LIVE AIRCRAFT & HELICOPTERS -->
+      <section class="tab-content active" id="tab-flights">
+        <!-- SELECTED AIRCRAFT FULL DETAIL INSPECTOR -->
+        <div class="flight-inspector" id="flightInspector">
+          <img id="inspPhoto" class="inspector-photo" alt="Foto da aeronave" />
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span class="mono" style="font-size:17px;font-weight:800;" id="inspCallsign">--</span>
+                <span class="badge plane" id="inspTypeBadge">Avião</span>
+                <span class="badge muted mono" id="inspReg">--</span>
+              </div>
+              <div style="font-size:12.5px;font-weight:600;color:var(--accent-cyan);margin-top:2px;" id="inspAirline">--</div>
+              <div style="font-size:11.5px;color:var(--text-dim);" id="inspModel">--</div>
+            </div>
+            <button class="btn sm" id="btnCloseInspector" title="Fechar ficha">✕</button>
+          </div>
+
+          <!-- ORIGIN -> DESTINATION ROUTE -->
+          <div class="route-box">
+            <div class="route-airport">
+              <div class="route-code" id="inspOrigCode">---</div>
+              <div class="route-city" id="inspOrigCity">De onde vem</div>
+              <div class="route-ap-name" id="inspOrigName">Consultando rota...</div>
+            </div>
+            <div class="route-arrow">
+              <span id="inspRouteIcon" style="font-size:16px;">✈</span>
+              <span id="inspRoutePct">--</span>
+            </div>
+            <div class="route-airport dest">
+              <div class="route-code" id="inspDestCode">---</div>
+              <div class="route-city" id="inspDestCity">Para onde vai</div>
+              <div class="route-ap-name" id="inspDestName">--</div>
+            </div>
+          </div>
+          <div class="route-progress-track">
+            <div class="route-progress-fill" id="inspRouteFill"></div>
+          </div>
+
+          <!-- DETAILED FLIGHT TELEMETRY & SPECS -->
+          <div class="spec-grid">
+            <div class="spec-item">
+              <div class="k">Altitude</div>
+              <div class="v mono" id="inspAlt">--</div>
+            </div>
+            <div class="spec-item">
+              <div class="k">Velocidade</div>
+              <div class="v mono" id="inspSpeed">--</div>
+            </div>
+            <div class="spec-item">
+              <div class="k">Subida / Descida</div>
+              <div class="v mono" id="inspVrate">--</div>
+            </div>
+            <div class="spec-item">
+              <div class="k">Distância / Céu</div>
+              <div class="v mono" id="inspSkyPos">--</div>
+            </div>
+            <div class="spec-item">
+              <div class="k">Matrícula / País</div>
+              <div class="v" id="inspCountry">--</div>
+            </div>
+            <div class="spec-item">
+              <div class="k">ICAO24 • Squawk</div>
+              <div class="v mono" id="inspHexSquawk">--</div>
+            </div>
+          </div>
+
+          <div style="display:flex;gap:6px;">
+            <button class="btn sm primary" id="btnInspAim" style="flex:1">Travar na Mira</button>
+            <button class="btn sm amber" id="btnInspListenAtc" style="flex:1">Ouvir Torre (ATC)</button>
+          </div>
+        </div>
+
+        <!-- SEARCH + MODE BAR -->
+        <div style="display:flex;gap:6px;margin-bottom:8px;">
+          <input type="search" id="flightSearch" placeholder="Buscar voo, cia, matrícula, modelo (ex: GOL, A320, Heli)..." style="flex:1;" />
+          <button class="btn sm" id="btnToggleDemo" title="Alternar entre ADS-B Ao Vivo e Tráfego Simulado">Ao Vivo</button>
+        </div>
+
+        <!-- FILTERS -->
+        <div class="filter-row" id="flightFilters">
+          <button class="chip active" data-filter="all">Todos</button>
+          <button class="chip" data-filter="plane">Aviões</button>
+          <button class="chip heli-chip" data-filter="heli">Helicópteros</button>
+          <button class="chip" data-filter="low">Baixa Alt.</button>
+          <button class="chip" data-filter="near">Perto (&lt;40 km)</button>
+        </div>
+
+        <div class="section-label">
+          <span id="listTitle">Aeronaves no céu agora</span>
+          <span class="mono" id="flightCount">0</span>
+        </div>
+        <div id="flightsList"></div>
+      </section>
+
+      <!-- TAB 2: LIVE ATC TOWER RADIO -->
+      <section class="tab-content" id="tab-atc">
+        <div class="radio-deck">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dim);">Receptor VHF Aeronáutico</span>
+            <span class="badge muted" id="radioLiveBadge">STANDBY</span>
+          </div>
+
+          <div class="radio-screen">
+            <div class="radio-freq-big" id="radioFreqDisplay">129.750 MHz</div>
+            <div class="radio-station-title" id="radioStationTitle">Final Guarulhos (SBGR) — São Paulo</div>
+            <div class="radio-station-sub" id="radioStationSub">Toque em Ouvir Ao Vivo para escutar pilotos e controladores</div>
+            <canvas id="atcSpectrum"></canvas>
+          </div>
+
+          <div style="display:flex;gap:6px;margin-bottom:9px;">
+            <button class="btn primary" id="btnRadioPlay" style="flex:1">Ouvir Ao Vivo</button>
+            <button class="btn" id="btnRadioAutoNearest" title="Sintonizar a torre mais próxima do seu GPS">Torre Próxima</button>
+            <button class="btn" id="btnRadioSimVoice" title="Simular comunicações VHF de exemplo">Simular VHF</button>
+          </div>
+
+          <div class="control-row" style="margin-bottom:6px;">
+            <label for="radioVolume" style="font-size:11.5px;color:var(--text-dim);">Volume</label>
+            <span class="mono" style="font-size:11.5px;" id="radioVolVal">85%</span>
+          </div>
+          <input type="range" id="radioVolume" min="0" max="100" value="85" />
+
+          <div class="control-row" style="margin-top:8px;">
+            <label style="font-size:11.5px;display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text-dim);">
+              <input type="checkbox" id="chkVhfFilter" checked />
+              Filtro VHF de voz (300–3400 Hz)
+            </label>
+            <button class="btn sm" id="btnRefreshAtcList">Atualizar Canais</button>
+          </div>
+
+          <div class="atc-log-box" id="atcSimLog"></div>
+        </div>
+
+        <div class="filter-row" id="atcFilters">
+          <button class="chip active" data-atc-filter="nearest">Mais Próximas</button>
+          <button class="chip heli-chip" data-atc-filter="heli">Helicópteros</button>
+          <button class="chip" data-atc-filter="sp">São Paulo</button>
+          <button class="chip" data-atc-filter="rj">Rio</button>
+          <button class="chip" data-atc-filter="bh">BH</button>
+          <button class="chip" data-atc-filter="bsb">Brasília/Sul</button>
+          <button class="chip" data-atc-filter="airline">Cias</button>
+          <button class="chip" data-atc-filter="world">Mundo</button>
+        </div>
+
+        <div class="section-label">
+          <span>Frequências Ao Vivo (VHF)</span>
+          <span class="mono" id="atcCount">--</span>
+        </div>
+        <div id="atcChannelList"></div>
+
+        <div class="hint-box">
+          <strong>Nota sobre rádio VHF real:</strong> Na aviação real, o canal fica silencioso quando nenhum piloto ou controlador está falando (silenciador <em>squelch</em>). Aguarde alguns segundos ou troque para uma frequência movimentada como <strong>APP São Paulo</strong>, <strong>Final GRU</strong>, <strong>Torre Campinas</strong> ou <strong>JFK Tower</strong>.
+        </div>
+      </section>
+
+      <!-- TAB 3: SENSORS, GPS, CALIBRATION & RADAR SETTINGS -->
+      <section class="tab-content" id="tab-sensors">
+        <div class="section-label"><span>Localização GPS</span></div>
+        <div class="control-group">
+          <div class="control-row">
+            <button class="btn primary" id="btnRequestGPS" style="flex:1">Usar meu GPS real</button>
+          </div>
+          <div class="control-row" style="margin-top:8px;">
+            <select id="cityPreset">
+              <option value="-23.5505,-46.6333,760,São Paulo, SP">São Paulo, SP (GRU / CGH / Campo de Marte)</option>
+              <option value="-22.9068,-43.1729,15,Rio de Janeiro, RJ">Rio de Janeiro, RJ (SDU / GIG / Jacarepaguá)</option>
+              <option value="-15.7939,-47.8828,1170,Brasília, DF">Brasília, DF (SBBR)</option>
+              <option value="-19.9167,-43.9345,850,Belo Horizonte, MG">Belo Horizonte, MG (CNF / Pampulha)</option>
+              <option value="-22.9099,-47.0626,685,Campinas, SP">Campinas, SP (Viracopos VCP)</option>
+              <option value="-25.4284,-49.2733,935,Curitiba, PR">Curitiba, PR (CWB)</option>
+              <option value="-30.0346,-51.2177,20,Porto Alegre, RS">Porto Alegre, RS (POA)</option>
+              <option value="-12.9714,-38.5014,30,Salvador, BA">Salvador, BA (SSA)</option>
+              <option value="-8.0476,-34.8770,10,Recife, PE">Recife, PE (REC)</option>
+              <option value="-3.7172,-38.5433,20,Fortaleza, CE">Fortaleza, CE (FOR)</option>
+              <option value="-3.1190,-60.0217,90,Manaus, AM">Manaus, AM (MAO)</option>
+              <option value="40.6413,-73.7781,10,Nova York, EUA">Nova York, EUA (JFK / LGA / EWR)</option>
+            </select>
+          </div>
+          <div class="control-row" style="margin-top:8px;">
+            <input type="number" id="inputLat" step="0.0001" placeholder="Latitude" aria-label="Latitude" style="flex:1;width:auto;" />
+            <input type="number" id="inputLon" step="0.0001" placeholder="Longitude" aria-label="Longitude" style="flex:1;width:auto;" />
+            <button class="btn sm" id="btnApplyCoords">OK</button>
+          </div>
+        </div>
+
+        <div class="section-label"><span>Alcance do Radar ADS-B</span></div>
+        <div class="control-group">
+          <div class="control-row">
+            <label for="radiusSlider" style="font-size:12px;">Raio de detecção</label>
+            <span class="mono" id="radiusVal">100 NM (185 km)</span>
+          </div>
+          <input type="range" id="radiusSlider" min="25" max="200" step="5" value="100" />
+          <div class="control-row" style="margin-top:8px;">
+            <button class="btn sm primary" id="btnForceRefresh" style="flex:1">Atualizar ADS-B Agora</button>
+            <button class="btn sm" id="btnSwitchModeSensors" style="flex:1">Alternar Demo / Live</button>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-dim);margin-top:6px;" id="adsbStatusText">
+            Fonte: ADS-B ao vivo (adsb.fi + adsb.lol) + Rotas (adsbdb)
+          </div>
+        </div>
+
+        <div class="section-label"><span>Telemetria dos Sensores</span></div>
+        <div class="telemetry-grid">
+          <div class="tele-box">
+            <div class="k">Azimute Mira</div>
+            <div class="v" id="teleAz">000.0° N</div>
+          </div>
+          <div class="tele-box">
+            <div class="k">Elevação (Acel.)</div>
+            <div class="v" id="teleAlt">+22.0°</div>
+          </div>
+          <div class="tele-box">
+            <div class="k">Acelerômetro (m/s²)</div>
+            <div class="v" id="teleAccel" style="font-size:11.5px;">0.0, 0.0, 9.8</div>
+          </div>
+          <div class="tele-box">
+            <div class="k">Declinação Mag.</div>
+            <div class="v" id="teleDecl">-21.4°</div>
+          </div>
+        </div>
+
+        <div class="section-label"><span>Calibração da Mira &amp; Bússola</span></div>
+        <div class="control-group">
+          <div class="control-row">
+            <label for="compassOffset" style="font-size:12px;">Ajuste de Bússola (Azimute)</label>
+            <span class="mono" id="compassOffsetVal">0°</span>
+          </div>
+          <input type="range" id="compassOffset" min="-180" max="180" step="0.5" value="0" />
+
+          <div class="control-row" style="margin-top:10px;">
+            <label for="fovSlider" style="font-size:12px;">Campo de Visão (FOV)</label>
+            <span class="mono" id="fovVal">60°</span>
+          </div>
+          <input type="range" id="fovSlider" min="35" max="85" step="1" value="60" />
+
+          <div class="control-row" style="margin-top:10px;">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="chkMagDecl" />
+              Aplicar correção magnética (Norte Verdadeiro)
+            </label>
+          </div>
+          <div class="control-row" style="margin-top:6px;">
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;">
+              <input type="checkbox" id="chkAudio" checked />
+              Bipe sonoro e vibração ao travar aeronave
+            </label>
+          </div>
+          <div class="control-row" style="margin-top:8px;">
+            <button class="btn sm primary" id="btnCalibrateCelestial" style="flex:1">Alinhar com Sol ou Lua</button>
+            <button class="btn sm" id="btnResetCal">Zerar Ajuste</button>
+          </div>
+          <div class="hint-box">
+            <strong>Dica:</strong> De dia, aponte para o <strong>Sol</strong> (sem olhar diretamente) ou de noite para a <strong>Lua</strong> e toque em <strong>Alinhar com Sol ou Lua</strong> para corrigir desvios da bússola do celular!
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <!-- HIDDEN LIVE STREAM AUDIO ELEMENT -->
+  <audio id="atcAudio" crossorigin="anonymous" preload="none"></audio>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ============================================================================
+     1. CONSTANTS, WGS-84 & ASTRONOMICAL MATH UTILITIES
+     ============================================================================ */
+  const DEG2RAD = Math.PI / 180;
+  const RAD2DEG = 180 / Math.PI;
+  const TWOPI = 2 * Math.PI;
+  const EARTH_RADIUS_KM = 6378.137;
+  const WGS84_F = 1 / 298.257223563;
+  const WGS84_E2 = 2 * WGS84_F - WGS84_F * WGS84_F;
+  const FT_TO_M = 0.3048;
+  const KT_TO_KMH = 1.852;
+  const KT_TO_MS = 0.514444;
+  const NM_TO_KM = 1.852;
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+  const normDeg = (d) => ((d % 360) + 360) % 360;
+  const normRad = (r) => ((r % TWOPI) + TWOPI) % TWOPI;
+  const signedAngleDeg = (target, current) => ((target - current + 540) % 360) - 180;
+
+  function cardinalPT(azDeg) {
+    const dirs = ['N', 'NNE', 'NE', 'ENE', 'L', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+    return dirs[Math.round(normDeg(azDeg) / 22.5) % 16];
+  }
+
+  function cardinalShortPT(azDeg) {
+    const dirs = ['N', 'NE', 'L', 'SE', 'S', 'SO', 'O', 'NO'];
+    return dirs[Math.round(normDeg(azDeg) / 45) % 8];
+  }
+
+  function dateToJD(date) {
+    return date.getTime() / 86400000 + 2440587.5;
+  }
+
+  function gmstFromJD(jd) {
+    const d = jd - 2451545.0;
+    const t = d / 36525.0;
+    const gmstDeg = 280.46061837 + 360.98564736629 * d + 0.000387933 * t * t - (t * t * t) / 38710000.0;
+    return normRad(gmstDeg * DEG2RAD);
+  }
+
+  function haversineKm(lat1, lon1, lat2, lon2) {
+    const dLat = (lat2 - lat1) * DEG2RAD;
+    const dLon = (lon2 - lon1) * DEG2RAD;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * DEG2RAD) * Math.cos(lat2 * DEG2RAD) * Math.sin(dLon / 2) ** 2;
+    return 2 * 6371.0088 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function geodeticToECEF(latDeg, lonDeg, altM) {
+    const lat = latDeg * DEG2RAD;
+    const lon = lonDeg * DEG2RAD;
+    const altKm = altM / 1000.0;
+    const sinLat = Math.sin(lat), cosLat = Math.cos(lat);
+    const sinLon = Math.sin(lon), cosLon = Math.cos(lon);
+    const N = EARTH_RADIUS_KM / Math.sqrt(1.0 - WGS84_E2 * sinLat * sinLat);
+    return {
+      x: (N + altKm) * cosLat * cosLon,
+      y: (N + altKm) * cosLat * sinLon,
+      z: (N * (1.0 - WGS84_E2) + altKm) * sinLat,
+      sinLat, cosLat, sinLon, cosLon
+    };
+  }
+
+  // Exact WGS-84 topocentric look angles from observer to aircraft (accounts for Earth curvature!)
+  function computeAircraftLookAngles(obs, latDeg, lonDeg, altM) {
+    const ac = geodeticToECEF(latDeg, lonDeg, altM);
+    const dx = ac.x - obs.x;
+    const dy = ac.y - obs.y;
+    const dz = ac.z - obs.z;
+
+    const E = -obs.sinLon * dx + obs.cosLon * dy;
+    const N = -obs.sinLat * obs.cosLon * dx - obs.sinLat * obs.sinLon * dy + obs.cosLat * dz;
+    const U = obs.cosLat * obs.cosLon * dx + obs.cosLat * obs.sinLon * dy + obs.sinLat * dz;
+
+    const slantKm = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const horizKm = Math.sqrt(E * E + N * N);
+    const az = normDeg(Math.atan2(E, N) * RAD2DEG);
+    const alt = Math.asin(clamp(U / Math.max(slantKm, 0.001), -1, 1)) * RAD2DEG;
+    return { az, alt, slantKm, horizKm };
+  }
+
+  // WMM-2025 approximate magnetic declination (for Brazil & global)
+  function estimateMagDeclination(latDeg, lonDeg) {
+    const theta = (90 - latDeg) * DEG2RAD;
+    const phi = lonDeg * DEG2RAD;
+    const c = Math.cos(theta), s = Math.sin(theta);
+    const P = {
+      '1,0': c, '1,1': s,
+      '2,0': 0.5 * (3 * c * c - 1), '2,1': Math.sqrt(3) * s * c, '2,2': 0.5 * Math.sqrt(3) * s * s,
+      '3,0': 0.5 * c * (5 * c * c - 3),
+      '3,1': Math.sqrt(1.5) * 0.5 * s * (5 * c * c - 1),
+      '3,2': Math.sqrt(15) * 0.5 * s * s * c,
+      '3,3': Math.sqrt(2.5) * 0.5 * s * s * s
+    };
+    const dP = {
+      '1,0': -s, '1,1': c,
+      '2,0': -3 * s * c, '2,1': Math.sqrt(3) * (c * c - s * s), '2,2': Math.sqrt(3) * s * c,
+      '3,0': -1.5 * s * (5 * c * c - 1),
+      '3,1': Math.sqrt(1.5) * 0.5 * (c * (5 * c * c - 1) - 10 * s * s * c),
+      '3,2': Math.sqrt(15) * 0.5 * (2 * s * c * c - s * s * s),
+      '3,3': Math.sqrt(2.5) * 1.5 * s * s * c
+    };
+    const g = { '1,0': -29350, '1,1': -1410.3, '2,0': -2556.2, '2,1': 2950.9, '2,2': 1648.7, '3,0': 1360.9, '3,1': -2404.2, '3,2': 1243.8, '3,3': 453.6 };
+    const h = { '1,1': 4545.5, '2,1': -3133.6, '2,2': -814.2, '3,1': -56.9, '3,2': 237.6, '3,3': -549.6 };
+    let X = 0, Y = 0;
+    for (let n = 1; n <= 3; n++) {
+      for (let m = 0; m <= n; m++) {
+        const key = `${n},${m}`;
+        const gnm = g[key] || 0, hnm = h[key] || 0;
+        const cm = Math.cos(m * phi), sm = Math.sin(m * phi);
+        X += (gnm * cm + hnm * sm) * dP[key];
+        if (s > 1e-6) Y += m * (gnm * sm - hnm * cm) * P[key] / s;
+      }
+    }
+    let decl = Math.atan2(Y, X) * RAD2DEG;
+    const dLatSA = (latDeg - (-22)) / 18;
+    const dLonSA = (lonDeg - (-45)) / 20;
+    decl -= 6.8 * Math.exp(-(dLatSA * dLatSA + dLonSA * dLonSA));
+    return decl;
+  }
+
+  function raDecToAzAlt(raRad, decRad, jd, latDeg, lonDeg) {
+    const lst = normRad(gmstFromJD(jd) + lonDeg * DEG2RAD);
+    const ha = lst - raRad;
+    const lat = latDeg * DEG2RAD;
+    const sinAlt = Math.sin(decRad) * Math.sin(lat) + Math.cos(decRad) * Math.cos(lat) * Math.cos(ha);
+    const alt = Math.asin(clamp(sinAlt, -1, 1));
+    const y = -Math.sin(ha) * Math.cos(decRad);
+    const x = Math.sin(decRad) * Math.cos(lat) - Math.cos(decRad) * Math.sin(lat) * Math.cos(ha);
+    return { az: normDeg(Math.atan2(y, x) * RAD2DEG), alt: alt * RAD2DEG };
+  }
+
+  function sunAzAlt(jd, latDeg, lonDeg) {
+    const d = jd - 2451545.0;
+    const L = normDeg(280.460 + 0.9856474 * d);
+    const g = normDeg(357.528 + 0.9856003 * d) * DEG2RAD;
+    const lambda = normDeg(L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * DEG2RAD;
+    const eps = (23.439 - 0.0000004 * d) * DEG2RAD;
+    const ux = Math.cos(lambda), uy = Math.cos(eps) * Math.sin(lambda), uz = Math.sin(eps) * Math.sin(lambda);
+    return raDecToAzAlt(normRad(Math.atan2(uy, ux)), Math.asin(clamp(uz, -1, 1)), jd, latDeg, lonDeg);
+  }
+
+  function moonAzAlt(jd, latDeg, lonDeg) {
+    const d = jd - 2451545.0;
+    const L = normDeg(218.316 + 13.176396 * d);
+    const M = normDeg(134.963 + 13.064993 * d) * DEG2RAD;
+    const F = normDeg(93.272 + 13.229350 * d) * DEG2RAD;
+    const lambda = (L + 6.289 * Math.sin(M)) * DEG2RAD;
+    const beta = (5.128 * Math.sin(F)) * DEG2RAD;
+    const eps = (23.439 - 0.0000004 * d) * DEG2RAD;
+    const ra = normRad(Math.atan2(Math.sin(lambda) * Math.cos(eps) - Math.tan(beta) * Math.sin(eps), Math.cos(lambda)));
+    const dec = Math.asin(clamp(Math.sin(beta) * Math.cos(eps) + Math.cos(beta) * Math.sin(eps) * Math.sin(lambda), -1, 1));
+    return raDecToAzAlt(ra, dec, jd, latDeg, lonDeg);
+  }
+
+  const BRIGHT_STARS = [
+    { name: 'Sírius', ra: 6.7525, dec: -16.7161, mag: -1.46 },
+    { name: 'Canopus', ra: 6.3992, dec: -52.6957, mag: -0.74 },
+    { name: 'Alfa Centauri', ra: 14.6601, dec: -60.8340, mag: -0.27 },
+    { name: 'Arcturus', ra: 14.2610, dec: 19.1824, mag: -0.05 },
+    { name: 'Vega', ra: 18.6156, dec: 38.7837, mag: 0.03 },
+    { name: 'Rigel', ra: 5.2423, dec: -8.2016, mag: 0.13 },
+    { name: 'Betelgeuse', ra: 5.9195, dec: 7.4071, mag: 0.50 },
+    { name: 'Acrux (Crux)', ra: 12.4433, dec: -63.0991, mag: 0.77 },
+    { name: 'Antares', ra: 16.4901, dec: -26.4320, mag: 0.96 },
+    { name: 'Spica', ra: 13.4199, dec: -11.1613, mag: 0.97 },
+    { name: 'Fomalhaut', ra: 22.9608, dec: -29.6222, mag: 1.16 }
+  ];
+
+  /* ============================================================================
+     2. AVIATION DICTIONARIES (AIRLINES, MODELS, HELICOPTERS, REGISTRATION)
+     ============================================================================ */
+  const AIRLINES_ICAO = {
+    TAM: 'LATAM Brasil', LAN: 'LATAM Airlines', LPE: 'LATAM Peru', LCO: 'LATAM Cargo', LAP: 'LATAM Paraguay', LNE: 'LATAM Equador',
+    GLO: 'GOL Linhas Aéreas', AZU: 'Azul Linhas Aéreas', ACN: 'Azul Conecta', PTB: 'VOEPASS Linhas Aéreas',
+    TTL: 'Total Linhas Aéreas', SID: 'Sideral Linhas Aéreas', MWM: 'Modern Logistics', ABJ: 'Abaeté Linhas Aéreas',
+    BRS: 'Força Aérea Brasileira (FAB)', FAB: 'Força Aérea Brasileira',
+    AAL: 'American Airlines', UAL: 'United Airlines', DAL: 'Delta Air Lines', SWA: 'Southwest Airlines', JBU: 'JetBlue',
+    ACA: 'Air Canada', AMX: 'Aeroméxico', CMP: 'Copa Airlines', AVA: 'Avianca', ARG: 'Aerolíneas Argentinas',
+    SKU: 'SKY Airline', JAT: 'JetSMART', FBD: 'Flybondi', BOA: 'Boliviana de Aviación',
+    TAP: 'TAP Air Portugal', IBE: 'Iberia', AEA: 'Air Europa', AFR: 'Air France', KLM: 'KLM Royal Dutch',
+    DLH: 'Lufthansa', GEC: 'Lufthansa Cargo', BAW: 'British Airways', SWR: 'SWISS', ITY: 'ITA Airways',
+    THY: 'Turkish Airlines', UAE: 'Emirates', QTR: 'Qatar Airways', ETD: 'Etihad Airways', ETH: 'Ethiopian Airlines',
+    SAA: 'South African Airways', TAAG: 'TAAG Angola', RAM: 'Royal Air Maroc',
+    UPS: 'UPS Airlines', FDX: 'FedEx Express', GTI: 'Atlas Air', CLX: 'Cargolux', KZR: 'Air Astana',
+    KAL: 'Korean Air', ANA: 'All Nippon Airways', JAL: 'Japan Airlines', SIA: 'Singapore Airlines', QFA: 'Qantas',
+    OAE: 'Omni Táxi Aéreo', HSU: 'Helisul Aviação', LDR: 'Líder Aviação'
+  };
+
+  const AIRCRAFT_MODELS = {
+    // Airbus Commercial
+    A318: 'Airbus A318', A319: 'Airbus A319', A19N: 'Airbus A319neo', A320: 'Airbus A320', A20N: 'Airbus A320neo',
+    A321: 'Airbus A321', A21N: 'Airbus A321neo', A332: 'Airbus A330-200', A333: 'Airbus A330-300', A339: 'Airbus A330-900neo',
+    A343: 'Airbus A340-300', A346: 'Airbus A340-600', A359: 'Airbus A350-900', A35K: 'Airbus A350-1000', A388: 'Airbus A380-800',
+    BCS1: 'Airbus A220-100', BCS3: 'Airbus A220-300',
+    // Boeing Commercial & Cargo
+    B733: 'Boeing 737-300', B734: 'Boeing 737-400', B737: 'Boeing 737-700', B738: 'Boeing 737-800', B739: 'Boeing 737-900',
+    B37M: 'Boeing 737 MAX 7', B38M: 'Boeing 737 MAX 8', B39M: 'Boeing 737 MAX 9', B3XM: 'Boeing 737 MAX 10',
+    B744: 'Boeing 747-400', B748: 'Boeing 747-8', B752: 'Boeing 757-200', B763: 'Boeing 767-300', B764: 'Boeing 767-400',
+    B772: 'Boeing 777-200', B77L: 'Boeing 777-200LR / Freighter', B77W: 'Boeing 777-300ER',
+    B788: 'Boeing 787-8 Dreamliner', B789: 'Boeing 787-9 Dreamliner', B78X: 'Boeing 787-10 Dreamliner',
+    MD11: 'McDonnell Douglas MD-11F',
+    // Embraer & Regional
+    E170: 'Embraer E170', E75L: 'Embraer E175', E75S: 'Embraer E175', E190: 'Embraer E190', E195: 'Embraer E195',
+    E290: 'Embraer E190-E2', E295: 'Embraer E195-E2', E145: 'Embraer ERJ-145', E135: 'Embraer ERJ-135', E120: 'Embraer EMB-120 Brasília',
+    AT45: 'ATR 42-500', AT72: 'ATR 72', AT75: 'ATR 72-500', AT76: 'ATR 72-600',
+    C208: 'Cessna 208B Grand Caravan', DH8D: 'De Havilland Dash 8-400', CRJ9: 'Bombardier CRJ-900',
+    // Executive Jets & Props
+    E50P: 'Embraer Phenom 100', E55P: 'Embraer Phenom 300', E545: 'Embraer Praetor 500', E550: 'Embraer Praetor 600',
+    E35L: 'Embraer Legacy 650', C510: 'Cessna Citation Mustang', C525: 'Cessna Citation CJ1', C25A: 'Cessna Citation CJ2',
+    C25B: 'Cessna Citation CJ3', C25C: 'Cessna Citation CJ4', C56X: 'Cessna Citation Excel/XLS', C680: 'Cessna Citation Sovereign',
+    C68A: 'Cessna Citation Latitude', C700: 'Cessna Citation Longitude',
+    GLF4: 'Gulfstream G450', GLF5: 'Gulfstream G550', GLF6: 'Gulfstream G650', GA6C: 'Gulfstream G600', GLEX: 'Bombardier Global Express',
+    GL7T: 'Bombardier Global 7500', CL35: 'Bombardier Challenger 350', CL60: 'Bombardier Challenger 605',
+    LJ45: 'Learjet 45', LJ60: 'Learjet 60', LJ75: 'Learjet 75', F2TH: 'Dassault Falcon 2000', FA7X: 'Dassault Falcon 7X', FA8X: 'Dassault Falcon 8X',
+    BE20: 'Beechcraft King Air 200', B350: 'Beechcraft King Air 350', BE9L: 'Beechcraft King Air C90',
+    PC12: 'Pilatus PC-12', PC24: 'Pilatus PC-24', SR22: 'Cirrus SR22', SF50: 'Cirrus Vision Jet SF50', C172: 'Cessna 172 Skyhawk', PA34: 'Piper Seneca',
+    KC39: 'Embraer C-390 Millennium', E314: 'Embraer A-29 Super Tucano',
+    // HELICOPTERS
+    R22: 'Robinson R22 (Helicóptero)', R44: 'Robinson R44 Raven (Helicóptero)', R66: 'Robinson R66 Turbine (Helicóptero)',
+    AS50: 'Airbus H125 / AS350 Esquilo (Helicóptero)', H125: 'Airbus H125 Esquilo (Helicóptero)',
+    AS55: 'Airbus AS355 Esquilo Biturbina (Helicóptero)', EC30: 'Airbus H130 / EC130 (Helicóptero)', H130: 'Airbus H130 (Helicóptero)',
+    EC35: 'Airbus H135 / EC135 (Helicóptero)', H135: 'Airbus H135 (Helicóptero)',
+    EC45: 'Airbus H145 / EC145 (Helicóptero)', H145: 'Airbus H145 (Helicóptero)', BK17: 'Airbus H145 / BK117 (Helicóptero)',
+    EC55: 'Airbus H155 / EC155 (Helicóptero)', H155: 'Airbus H155 (Helicóptero)', H160: 'Airbus H160 (Helicóptero)',
+    AS65: 'Airbus AS365 Dauphin (Helicóptero)', AS32: 'Airbus H215 Super Puma (Helicóptero)', EC25: 'Airbus H225 Super Puma (Helicóptero)',
+    EC20: 'Airbus H120 Colibri (Helicóptero)',
+    B06: 'Bell 206 JetRanger (Helicóptero)', B06T: 'Bell 206 TwinRanger (Helicóptero)', B407: 'Bell 407 (Helicóptero)',
+    B412: 'Bell 412 (Helicóptero)', B429: 'Bell 429 GlobalRanger (Helicóptero)', B505: 'Bell 505 Jet Ranger X (Helicóptero)',
+    B212: 'Bell 212 Twin Huey (Helicóptero)',
+    A109: 'Leonardo / Agusta A109 (Helicóptero)', A119: 'Leonardo AW119 Koala (Helicóptero)',
+    A139: 'Leonardo AW139 (Helicóptero)', AW39: 'Leonardo AW139 (Helicóptero)', A169: 'Leonardo AW169 (Helicóptero)', A189: 'Leonardo AW189 (Helicóptero)',
+    S76: 'Sikorsky S-76 (Helicóptero)', S92: 'Sikorsky S-92 (Helicóptero)', S70: 'Sikorsky UH-60 Black Hawk (Helicóptero)', UH60: 'Sikorsky UH-60 Black Hawk (Helicóptero)',
+    MD52: 'MD Helicopters MD-520N (Helicóptero)', H500: 'MD 500 Defender (Helicóptero)', CABR: 'Guimbal Cabri G2 (Helicóptero)'
+  };
+
+  const HELI_TYPES = new Set([
+    'R22', 'R44', 'R66', 'AS50', 'AS55', 'AS65', 'AS32', 'AS3B', 'EC20', 'EC25', 'EC30', 'EC35', 'EC45', 'EC55', 'EC75',
+    'H125', 'H130', 'H135', 'H145', 'H155', 'H160', 'H175', 'H225', 'H500', 'H60', 'H47',
+    'B06', 'B06T', 'B212', 'B222', 'B230', 'B407', 'B412', 'B427', 'B429', 'B430', 'B505', 'UH1',
+    'A109', 'A119', 'A139', 'A169', 'A189', 'AW09', 'AW39', 'AW69', 'AW89',
+    'S76', 'S92', 'S70', 'S61', 'UH60', 'BK17', 'MD52', 'MD60', 'MD90', 'MI8', 'MI17', 'NH90', 'CABR'
+  ]);
+
+  function decodeCountry(reg, hex) {
+    const r = (reg || '').toUpperCase();
+    if (/^(PR|PT|PP|PS|PU)-/.test(r)) return 'Brasil 🇧🇷';
+    if (r.startsWith('N') && /^N\d/.test(r)) return 'Estados Unidos 🇺🇸';
+    if (r.startsWith('CC-')) return 'Chile 🇨🇱';
+    if (r.startsWith('LV-') || r.startsWith('LQ-')) return 'Argentina 🇦🇷';
+    if (r.startsWith('HK-')) return 'Colômbia 🇨🇴';
+    if (r.startsWith('HP-')) return 'Panamá 🇵🇦';
+    if (r.startsWith('CX-')) return 'Uruguai 🇺🇾';
+    if (r.startsWith('ZP-')) return 'Paraguai 🇵🇾';
+    if (r.startsWith('CP-')) return 'Bolívia 🇧🇴';
+    if (r.startsWith('OB-')) return 'Peru 🇵🇪';
+    if (r.startsWith('XA-') || r.startsWith('XB-') || r.startsWith('XC-')) return 'México 🇲🇽';
+    if (r.startsWith('CS-') || r.startsWith('CR-')) return 'Portugal 🇵🇹';
+    if (r.startsWith('EC-')) return 'Espanha 🇪🇸';
+    if (r.startsWith('F-')) return 'França 🇫🇷';
+    if (r.startsWith('D-')) return 'Alemanha 🇩🇪';
+    if (r.startsWith('G-')) return 'Reino Unido 🇬🇧';
+    if (r.startsWith('PH-')) return 'Holanda 🇳🇱';
+    if (r.startsWith('I-')) return 'Itália 🇮🇹';
+    if (r.startsWith('HB-')) return 'Suíça 🇨🇭';
+    if (r.startsWith('A6-')) return 'Emirados Árabes 🇦🇪';
+    if (r.startsWith('A7-')) return 'Catar 🇶🇦';
+    if (r.startsWith('TC-')) return 'Turquia 🇹🇷';
+    if (r.startsWith('C-')) return 'Canadá 🇨🇦';
+    if (hex && hex.toLowerCase().startsWith('e4')) return 'Brasil 🇧🇷';
+    return 'Internacional 🌐';
+  }
+
+  function inferAirline(ac) {
+    if (ac.info?.airline?.name) return ac.info.airline.name;
+    if (ac.info?.aircraft?.owner) return ac.info.aircraft.owner;
+    if (ac.ownOp) return ac.ownOp;
+    const flt = (ac.flight || '').toUpperCase();
+    if (/^AGUIA/.test(flt)) return 'Polícia Militar — Grupamento Aéreo Águia';
+    if (/^ARCANJO/.test(flt)) return 'Corpo de Bombeiros — Arcanjo';
+    if (/^PEGASUS/.test(flt)) return 'PMMG — Batalhão de Operações Aéreas';
+    if (/^GUARDIAO|^FALCAO/.test(flt)) return 'Aviação de Segurança Pública';
+    const prefix3 = flt.slice(0, 3);
+    if (AIRLINES_ICAO[prefix3]) return AIRLINES_ICAO[prefix3];
+    if (ac.isHeli) return ac.r ? `Aviação de Asas Rotativas (${ac.r})` : 'Operador Privado (Helicóptero)';
+    if (/^(PR|PT|PP|PS)-/.test(flt)) return `Aviação Geral / Executiva (${flt})`;
+    return ac.r ? `Aeronave Privada / Táxi Aéreo (${ac.r})` : 'Operador não identificado';
+  }
+
+  function inferModel(ac) {
+    const infoM = ac.info?.aircraft;
+    if (infoM?.manufacturer && infoM?.model) {
+      const mfg = infoM.manufacturer.trim();
+      const mod = infoM.model.trim();
+      const base = mod.toLowerCase().includes(mfg.toLowerCase()) ? mod : `${mfg} ${mod}`;
+      return ac.t ? `${base} (${ac.t})` : base;
+    }
+    const t = (ac.t || '').toUpperCase();
+    if (AIRCRAFT_MODELS[t]) return `${AIRCRAFT_MODELS[t]} (${t})`;
+    if (ac.desc) return ac.t ? `${ac.desc} (${ac.t})` : ac.desc;
+    return ac.isHeli ? 'Helicóptero (modelo ADS-B)' : (t ? `Aeronave tipo ${t}` : 'Modelo não informado');
+  }
+
+  /* ============================================================================
+     3. CURATED LIVE BRAZILIAN & GLOBAL VHF ATC RADIO CHANNELS
+     ============================================================================ */
+  const CURATED_ATC_CHANNELS = [
+    // São Paulo — Commercial & Helicopters (Verified live on liveatc.com.br over HTTPS + CORS:*)
+    { id: 'sp-gru-final', mount: 'JP-129.75', url: 'https://liveatc.com.br/JP-129.75', freq: '129.750 MHz', name: 'Final Guarulhos (SBGR)', desc: 'Aproximação Final • Pousos em Guarulhos GRU', region: 'sp', cat: 'APP', lat: -23.4356, lon: -46.4731, isHeli: false },
+    { id: 'sp-marte', mount: 'JP-133.35', url: 'https://liveatc.com.br/JP-133.35', freq: '133.350 MHz', name: 'Torre Campo de Marte (SBMT)', desc: 'Helicópteros & Aviação Executiva • São Paulo', region: 'sp', cat: 'HELI', lat: -23.5091, lon: -46.6378, isHeli: true },
+    { id: 'sp-vfr-heli', mount: 'JP-129.5', url: 'https://liveatc.com.br/JP-129.5', freq: '129.500 MHz', name: 'APP-SP VFR & Helicópteros', desc: 'Controle Visual e Corredores de Helicópteros SP', region: 'sp', cat: 'HELI', lat: -23.5600, lon: -46.6600, isHeli: true },
+    { id: 'sp-helipark', mount: 'JP-131.325', url: 'https://liveatc.com.br/JP-131.325', freq: '131.325 MHz', name: 'HeliPark — Carapicuíba/SP', desc: 'Coordenação de Helicópteros Grande São Paulo', region: 'sp', cat: 'HELI', lat: -23.5240, lon: -46.8350, isHeli: true },
+    { id: 'sp-corredores', mount: 'Corredores', url: 'https://liveatc.com.br/Corredores', freq: '123.450 MHz', name: 'Corredores Visuais SP (REH)', desc: 'Fonia piloto-piloto nos corredores de SP', region: 'sp', cat: 'HELI', lat: -23.5800, lon: -46.6800, isHeli: true },
+    { id: 'sp-app-1321', mount: '132.1', url: 'https://liveatc.com.br/132.1', freq: '132.100 MHz', name: 'Controle São Paulo (APP-SP)', desc: 'Chegadas e saídas CGH / GRU / VCP', region: 'sp', cat: 'APP', lat: -23.6261, lon: -46.6564, isHeli: false },
+    { id: 'sp-app-120925', mount: '120.925', url: 'https://liveatc.com.br/120.925', freq: '120.925 MHz', name: 'APP São Paulo Sul (Congonhas)', desc: 'Aproximação Terminal São Paulo', region: 'sp', cat: 'APP', lat: -23.6261, lon: -46.6564, isHeli: false },
+    { id: 'sp-app-13575', mount: '135.750', url: 'https://liveatc.com.br/135.750', freq: '135.750 MHz', name: 'APP São Paulo Setor Norte', desc: 'Saídas e vetoramento Terminal SP', region: 'sp', cat: 'APP', lat: -23.4500, lon: -46.5500, isHeli: false },
+    { id: 'vcp-twr', mount: '118.25', url: 'https://liveatc.com.br/118.25', freq: '118.250 MHz', name: 'Torre Viracopos (SBKP)', desc: 'Torre de Controle • Campinas, SP (Hub Azul)', region: 'sp', cat: 'TWR', lat: -23.0074, lon: -47.1344, isHeli: false },
+    { id: 'vcp-gnd', mount: '121900', url: 'https://liveatc.com.br/121900', freq: '121.900 MHz', name: 'Solo Viracopos (SBKP)', desc: 'Táxi e autorização de pátio • Campinas', region: 'sp', cat: 'GND', lat: -23.0074, lon: -47.1344, isHeli: false },
+    { id: 'sjk-twr', mount: '118.5', url: 'https://liveatc.com.br/118.5', freq: '118.500 MHz', name: 'Torre São José dos Campos (SBSJ)', desc: 'Embraer & Tráfego Vale do Paraíba', region: 'sp', cat: 'TWR', lat: -23.2289, lon: -45.8628, isHeli: false },
+    { id: 'taubate-cavex', mount: 'SBTA-118.85', url: 'https://liveatc.com.br/SBTA-118.85', freq: '118.850 MHz', name: 'Torre Taubaté / CAVEX (SBTA)', desc: 'Aviação do Exército — Helicópteros', region: 'sp', cat: 'HELI', lat: -23.0400, lon: -45.5160, isHeli: true },
+
+    // Rio de Janeiro
+    { id: 'rj-app-119', mount: 'Rio-119.0', url: 'https://liveatc.com.br/Rio-119.0', freq: '119.000 MHz', name: 'Controle Rio (APP-RJ 119.0)', desc: 'Aproximação Santos Dumont SDU & Galeão GIG', region: 'rj', cat: 'APP', lat: -22.9105, lon: -43.1631, isHeli: false },
+    { id: 'rj-app-12055', mount: 'Rio-120.55', url: 'https://liveatc.com.br/Rio-120.55', freq: '120.550 MHz', name: 'Controle Rio (APP-RJ 120.55)', desc: 'Terminal Rio de Janeiro — Chegadas', region: 'rj', cat: 'APP', lat: -22.8099, lon: -43.2506, isHeli: false },
+    { id: 'rj-app-1247', mount: '124.7', url: 'https://liveatc.com.br/124.7', freq: '124.700 MHz', name: 'APP Rio Setor Litoral / Offshore', desc: 'Aproximação Rio & Tráfego Baía/Offshore', region: 'rj', cat: 'APP', lat: -22.9500, lon: -43.2000, isHeli: true },
+
+    // Belo Horizonte (Confins & Pampulha)
+    { id: 'bh-twr-cnf', mount: 'torrecf', url: 'https://liveatc.com.br/torrecf', freq: '118.200 MHz', name: 'Torre Confins (SBCF)', desc: 'Pousos e Decolagens • Belo Horizonte', region: 'bh', cat: 'TWR', lat: -19.6244, lon: -43.9719, isHeli: false },
+    { id: 'bh-twr-plu', mount: 'torrebh', url: 'https://liveatc.com.br/torrebh', freq: '118.700 MHz', name: 'Torre Pampulha (SBBH)', desc: 'Aviação Executiva & Helicópteros BH', region: 'bh', cat: 'HELI', lat: -19.8519, lon: -43.9506, isHeli: true },
+    { id: 'bh-app-1', mount: 'app_bh1', url: 'https://liveatc.com.br/app_bh1', freq: '120.200 MHz', name: 'Controle Belo Horizonte (APP-BH)', desc: 'Terminal Belo Horizonte • Confins/Pampulha', region: 'bh', cat: 'APP', lat: -19.8000, lon: -43.9600, isHeli: false },
+    { id: 'bh-corredores', mount: 'corredoresbh', url: 'https://liveatc.com.br/corredoresbh', freq: '123.450 MHz', name: 'Corredores Visuais BH', desc: 'Helicópteros e voos visuais em Minas Gerais', region: 'bh', cat: 'HELI', lat: -19.9167, lon: -43.9345, isHeli: true },
+
+    // Brasília & Sul (Curitiba / Navegantes / Maringá)
+    { id: 'bsb-acc', mount: 'sbbr-acc2101', url: 'https://liveatc.com.br/sbbr-acc2101', freq: '126.150 MHz', name: 'Centro Brasília (ACC-BS)', desc: 'Controle de Área — Voos em cruzeiro Centro-Oeste', region: 'bsb', cat: 'ACC', lat: -15.8711, lon: -47.9186, isHeli: false },
+    { id: 'bsb-acc2', mount: '126.8', url: 'https://liveatc.com.br/126.8', freq: '126.800 MHz', name: 'Centro Brasília 126.8', desc: 'FIR Brasília — Rota Alta', region: 'bsb', cat: 'ACC', lat: -15.7939, lon: -47.8828, isHeli: false },
+    { id: 'cwb-acc', mount: '126.5', url: 'https://liveatc.com.br/126.5', freq: '126.500 MHz', name: 'Centro Curitiba (ACC-CW)', desc: 'Controle de Área Sul / Sudeste', region: 'bsb', cat: 'ACC', lat: -25.5285, lon: -49.1758, isHeli: false },
+    { id: 'cwb-acc2', mount: '132.8', url: 'https://liveatc.com.br/132.8', freq: '132.800 MHz', name: 'Centro Curitiba 132.8', desc: 'Aerovias Sul do Brasil', region: 'bsb', cat: 'ACC', lat: -25.4284, lon: -49.2733, isHeli: false },
+    { id: 'nvt-app', mount: 'SBNF-119.65', url: 'https://liveatc.com.br/SBNF-119.65', freq: '119.650 MHz', name: 'APP Navegantes (SBNF)', desc: 'Aproximação Litoral SC / Balneário Camboriú', region: 'bsb', cat: 'APP', lat: -26.8799, lon: -48.6514, isHeli: false },
+
+    // Coordenação Companhias Aéreas + Emergência
+    { id: 'cia-latam', mount: '130.475', url: 'https://liveatc.com.br/130.475', freq: '130.475 MHz', name: 'LATAM / TAM Coordenação', desc: 'Rádio operacional de despacho LATAM', region: 'airline', cat: 'CIA', lat: -23.5505, lon: -46.6333, isHeli: false },
+    { id: 'cia-gol', mount: '131.225', url: 'https://liveatc.com.br/131.225', freq: '131.225 MHz', name: 'GOL Coordenação', desc: 'Rádio operacional de despacho GOL', region: 'airline', cat: 'CIA', lat: -23.5505, lon: -46.6333, isHeli: false },
+    { id: 'cia-azul', mount: 'JP-136.25', url: 'https://liveatc.com.br/JP-136.25', freq: '136.250 MHz', name: 'Azul Coordenação', desc: 'Rádio operacional Azul Linhas Aéreas', region: 'airline', cat: 'CIA', lat: -23.0074, lon: -47.1344, isHeli: false },
+    { id: 'emg-1215', mount: '121.5', url: 'https://liveatc.com.br/121.5', freq: '121.500 MHz', name: 'Frequência Internacional de Emergência', desc: 'VHF Guard 121.5 MHz (Socorro / Mayday)', region: 'airline', cat: 'EMG', lat: -23.5505, lon: -46.6333, isHeli: false },
+
+    // International LiveATC Towers (Verified HTTPS + CORS:*)
+    { id: 'us-jfk', mount: 'kjfk_twr', url: 'https://d.liveatc.net/kjfk_twr', freq: '119.100 MHz', name: 'JFK Tower — Nova York (KJFK)', desc: 'Torre de Controle JFK • Tráfego intenso 24h', region: 'world', cat: 'TWR', lat: 40.6413, lon: -73.7781, isHeli: false },
+    { id: 'jp-hnd', mount: 'rjtt_twr', url: 'https://d.liveatc.net/rjtt_twr', freq: '118.100 MHz', name: 'Tokyo Haneda Tower (RJTT)', desc: 'Torre Haneda • Tóquio, Japão', region: 'world', cat: 'TWR', lat: 35.5494, lon: 139.7798, isHeli: false },
+    { id: 'us-mia', mount: 'kmia_twr', url: 'https://d.liveatc.net/kmia_twr', freq: '118.300 MHz', name: 'Miami Tower (KMIA)', desc: 'Torre Miami • Rota Brasil–EUA', region: 'world', cat: 'TWR', lat: 25.7959, lon: -80.2870, isHeli: false }
+  ];
+
+  /* ============================================================================
+     4. REALISTIC DEMO TRAFFIC GENERATOR (FALLBACK / OFFLINE / PREVIEW MODE)
+     ============================================================================ */
+  function generateDemoTraffic(centerLat, centerLon, nowMs) {
+    const templates = [
+      {
+        hex: 'e48b11', flight: 'TAM3092', r: 'PR-MYM', t: 'A20N', isHeli: false,
+        airline: 'LATAM Brasil', model: 'Airbus A320neo',
+        orig: { iata: 'GRU', icao: 'SBGR', city: 'São Paulo', name: 'Aeroporto Int. de Guarulhos', lat: -23.4356, lon: -46.4731 },
+        dest: { iata: 'SDU', icao: 'SBRJ', city: 'Rio de Janeiro', name: 'Aeroporto Santos Dumont', lat: -22.9105, lon: -43.1631 },
+        dLat: 0.08, dLon: 0.09, altFt: 11400, gsKt: 295, track: 68, vrateFpm: 1650, squawk: '3412', progress: 0.24
+      },
+      {
+        hex: 'e49204', flight: 'GLO1044', r: 'PR-XMA', t: 'B38M', isHeli: false,
+        airline: 'GOL Linhas Aéreas', model: 'Boeing 737 MAX 8',
+        orig: { iata: 'BSB', icao: 'SBBR', city: 'Brasília', name: 'Aeroporto Pres. Juscelino Kubitschek', lat: -15.8711, lon: -47.9186 },
+        dest: { iata: 'CGH', icao: 'SBSP', city: 'São Paulo', name: 'Aeroporto de Congonhas', lat: -23.6261, lon: -46.6564 },
+        dLat: 0.14, dLon: -0.06, altFt: 7850, gsKt: 230, track: 164, vrateFpm: -1150, squawk: '2145', progress: 0.89
+      },
+      {
+        hex: 'e49c77', flight: 'AZU4210', r: 'PS-AEM', t: 'E295', isHeli: false,
+        airline: 'Azul Linhas Aéreas', model: 'Embraer E195-E2',
+        orig: { iata: 'VCP', icao: 'SBKP', city: 'Campinas', name: 'Aeroporto Int. de Viracopos', lat: -23.0074, lon: -47.1344 },
+        dest: { iata: 'POA', icao: 'SBPA', city: 'Porto Alegre', name: 'Aeroporto Salgado Filho', lat: -29.9944, lon: -51.1714 },
+        dLat: -0.05, dLon: -0.18, altFt: 24600, gsKt: 418, track: 212, vrateFpm: 1200, squawk: '4420', progress: 0.18
+      },
+      {
+        hex: 'e4091a', flight: 'AGUIA12', r: 'PP-EPM', t: 'AS50', isHeli: true,
+        airline: 'Polícia Militar — Grupamento Aéreo Águia', model: 'Airbus H125 Esquilo (Helicóptero)',
+        orig: { iata: 'MAE', icao: 'SBMT', city: 'São Paulo', name: 'Aeroporto Campo de Marte', lat: -23.5091, lon: -46.6378 },
+        dest: { iata: 'PAT', icao: 'SP-ZONA', city: 'Patrulhamento', name: 'Setor Central / Zona Sul', lat: -23.6100, lon: -46.6700 },
+        dLat: 0.028, dLon: -0.022, altFt: 3450, gsKt: 108, track: 148, vrateFpm: 0, squawk: '0120', progress: 0.55
+      },
+      {
+        hex: 'e4771f', flight: 'PRHMG', r: 'PR-HMG', t: 'A139', isHeli: true,
+        airline: 'Helisul / Táxi Aéreo Executivo', model: 'Leonardo AW139 (Helicóptero)',
+        orig: { iata: 'HPK', icao: 'SDHP', city: 'Carapicuíba', name: 'HeliPark', lat: -23.5240, lon: -46.8350 },
+        dest: { iata: 'FLM', icao: 'SIFL', city: 'Faria Lima', name: 'Heliponto Faria Lima', lat: -23.5868, lon: -46.6820 },
+        dLat: -0.015, dLon: -0.055, altFt: 3850, gsKt: 132, track: 96, vrateFpm: -250, squawk: '0344', progress: 0.62
+      },
+      {
+        hex: 'e451b2', flight: 'PTHBR', r: 'PT-HBR', t: 'R44', isHeli: true,
+        airline: 'Aviação Executiva Privada', model: 'Robinson R44 Raven II (Helicóptero)',
+        orig: { iata: 'MAE', icao: 'SBMT', city: 'São Paulo', name: 'Campo de Marte', lat: -23.5091, lon: -46.6378 },
+        dest: { iata: 'GRU', icao: 'SBGR', city: 'Guarulhos', name: 'Heliponto GRU Executive', lat: -23.4356, lon: -46.4731 },
+        dLat: 0.045, dLon: 0.048, altFt: 3200, gsKt: 94, track: 52, vrateFpm: 150, squawk: '2000', progress: 0.45
+      },
+      {
+        hex: '394a01', flight: 'AFR457', r: 'F-GZNQ', t: 'B77W', isHeli: false,
+        airline: 'Air France', model: 'Boeing 777-300ER',
+        orig: { iata: 'GRU', icao: 'SBGR', city: 'São Paulo', name: 'Aeroporto Int. de Guarulhos', lat: -23.4356, lon: -46.4731 },
+        dest: { iata: 'CDG', icao: 'LFPG', city: 'Paris', name: 'Charles de Gaulle Airport', lat: 49.0097, lon: 2.5479 },
+        dLat: 0.24, dLon: 0.21, altFt: 31000, gsKt: 492, track: 36, vrateFpm: 800, squawk: '5211', progress: 0.06
+      },
+      {
+        hex: '89641c', flight: 'UAE262', r: 'A6-EUX', t: 'A388', isHeli: false,
+        airline: 'Emirates', model: 'Airbus A380-800',
+        orig: { iata: 'DXB', icao: 'OMDB', city: 'Dubai', name: 'Dubai International Airport', lat: 25.2532, lon: 55.3657 },
+        dest: { iata: 'GRU', icao: 'SBGR', city: 'São Paulo', name: 'Aeroporto Int. de Guarulhos', lat: -23.4356, lon: -46.4731 },
+        dLat: 0.19, dLon: 0.28, altFt: 16200, gsKt: 342, track: 238, vrateFpm: -1450, squawk: '3107', progress: 0.97
+      },
+      {
+        hex: 'e483c9', flight: 'PTB2240', r: 'PR-PDW', t: 'AT76', isHeli: false,
+        airline: 'VOEPASS Linhas Aéreas', model: 'ATR 72-600',
+        orig: { iata: 'RAO', icao: 'SBRP', city: 'Ribeirão Preto', name: 'Aeroporto Leite Lopes', lat: -21.1364, lon: -47.7767 },
+        dest: { iata: 'CGH', icao: 'SBSP', city: 'São Paulo', name: 'Aeroporto de Congonhas', lat: -23.6261, lon: -46.6564 },
+        dLat: 0.11, dLon: -0.14, altFt: 13800, gsKt: 258, track: 142, vrateFpm: -750, squawk: '4116', progress: 0.78
+      },
+      {
+        hex: 'e49901', flight: 'PPJST', r: 'PP-JST', t: 'E55P', isHeli: false,
+        airline: 'Aviação Executiva Brasil', model: 'Embraer Phenom 300',
+        orig: { iata: 'JHF', icao: 'SDJH', city: 'São Roque', name: 'Catarina Executivo', lat: -23.6669, lon: -47.1647 },
+        dest: { iata: 'CNF', icao: 'SBCF', city: 'Belo Horizonte', name: 'Aeroporto de Confins', lat: -19.6244, lon: -43.9719 },
+        dLat: -0.09, dLon: 0.08, altFt: 19400, gsKt: 388, track: 44, vrateFpm: 1900, squawk: '3615', progress: 0.15
+      }
+    ];
+
+    return templates.map(tpl => ({
+      hex: tpl.hex,
+      flight: tpl.flight,
+      r: tpl.r,
+      t: tpl.t,
+      desc: tpl.model,
+      ownOp: tpl.airline,
+      category: tpl.isHeli ? 'A7' : 'A3',
+      isHeli: tpl.isHeli,
+      isGround: false,
+      lat: centerLat + tpl.dLat,
+      lon: centerLon + tpl.dLon,
+      baseLat: centerLat + tpl.dLat,
+      baseLon: centerLon + tpl.dLon,
+      altFt: tpl.altFt,
+      baseAltFt: tpl.altFt,
+      gsKt: tpl.gsKt,
+      track: tpl.track,
+      vrateFpm: tpl.vrateFpm,
+      squawk: tpl.squawk,
+      emergency: '',
+      fetchedAt: nowMs,
+      trail: [],
+      info: {
+        airline: { name: tpl.airline },
+        origin: tpl.orig,
+        destination: tpl.dest,
+        aircraft: { model: tpl.model, registration: tpl.r, icaoType: tpl.t },
+        demoProgress: tpl.progress
+      }
+    }));
+  }
+
+  /* ============================================================================
+     5. APPLICATION STATE
+     ============================================================================ */
+  const state = {
+    lat: -23.5505,
+    lon: -46.6333,
+    altM: 760,
+    locationName: 'São Paulo, SP',
+    gpsLocked: false,
+
+    // Optical Sky View
+    viewAz: 55,
+    viewAlt: 24,
+    viewRoll: 0,
+    fovDeg: 60,
+    slewTarget: null,
+
+    // 3D Sensor Fusion (Exact SatMira gimbal-lock-free engine)
+    sensorsEnabled: false,
+    sensorSource: 'manual',
+    compassOffsetDeg: 0,
+    applyMagDecl: false,
+    magDeclDeg: -21.4,
+    accel: { x: 0, y: 0, z: 9.81 },
+    smoothVec: { e: 0.74, n: 0.52, u: 0.41 },
+    smoothUp: { e: 0, n: 0, u: 1 },
+
+    // Traffic & ADS-B State
+    radiusNm: 100,
+    demoMode: false,
+    liveSourceLabel: 'ADS-B',
+    aircraftMap: new Map(), // hex -> aircraft object
+    renderedAircraft: [],   // per-frame projected & sorted array
+    infoCache: new Map(),   // key -> Promise/result
+    selectedHex: null,
+    filter: 'all',
+    searchQuery: '',
+    wasLocked: false,
+    audioBeepEnabled: true,
+    nightVision: false,
+    cameraActive: false,
+
+    // Celestial reference for 24h calibration
+    sunPos: { az: 90, alt: 30 },
+    moonPos: { az: 240, alt: 40 },
+
+    // Live ATC Radio State
+    atcChannels: [...CURATED_ATC_CHANNELS],
+    atcFilter: 'nearest',
+    tunedChannel: CURATED_ATC_CHANNELS[0],
+    radioPlaying: false,
+    radioSimMode: false,
+    radioStatus: 'Pronto para sintonizar',
+    vhfFilterEnabled: true,
+    radioVolume: 0.85
+  };
+
+  /* ============================================================================
+     6. 3D DEVICE ORIENTATION SENSOR FUSION (NO GIMBAL LOCK AT ZENITH)
+     ============================================================================ */
+  function handleDeviceOrientation(ev, isAbsolute) {
+    if (!state.sensorsEnabled) return;
+    if (ev.beta === null || ev.gamma === null) return;
+
+    const beta = ev.beta * DEG2RAD;
+    const gamma = ev.gamma * DEG2RAD;
+    const alphaDeg = ev.alpha !== null ? ev.alpha : 0;
+
+    const hasWebkit = typeof ev.webkitCompassHeading === 'number' && !isNaN(ev.webkitCompassHeading);
+    if (hasWebkit) state.sensorSource = 'webkit';
+    else if (isAbsolute || ev.absolute === true) state.sensorSource = 'absolute';
+    else if (state.sensorSource === 'manual') state.sensorSource = 'relative';
+
+    const alpha = alphaDeg * DEG2RAD;
+    const ca = Math.cos(alpha), sa = Math.sin(alpha);
+    const cb = Math.cos(beta), sb = Math.sin(beta);
+    const cg = Math.cos(gamma), sg = Math.sin(gamma);
+
+    // Rotation matrix R = Rz(alpha) * Rx(beta) * Ry(gamma), back camera look vector (0, 0, -1)
+    let e = -ca * sg - sa * sb * cg;
+    let n = -sa * sg + ca * sb * cg;
+    let u = -cb * cg;
+
+    // Device screen top vector (+Y) in ENU
+    let ue = -sa * cb, un = ca * cb, uu = sb;
+
+    const screenAngle = (screen.orientation && typeof screen.orientation.angle === 'number')
+      ? screen.orientation.angle
+      : (typeof window.orientation === 'number' ? window.orientation : 0);
+
+    if (screenAngle === 90 || screenAngle === -90 || screenAngle === 270) {
+      const xe = ca * cg - sa * sb * sg;
+      const xn = sa * cg + ca * sb * sg;
+      const xu = -cb * sg;
+      if (screenAngle === 90) { ue = -xe; un = -xn; uu = -xu; }
+      else { ue = xe; un = xn; uu = xu; }
+    }
+
+    let az = normDeg(Math.atan2(e, n) * RAD2DEG);
+    const alt = Math.asin(clamp(u, -1, 1)) * RAD2DEG;
+
+    if (hasWebkit && Math.abs(alt) < 82) {
+      az = normDeg(ev.webkitCompassHeading);
+      const cosAlt = Math.cos(alt * DEG2RAD);
+      e = cosAlt * Math.sin(az * DEG2RAD);
+      n = cosAlt * Math.cos(az * DEG2RAD);
+    }
+
+    const totalOffset = (state.applyMagDecl ? state.magDeclDeg : 0) + state.compassOffsetDeg;
+    if (totalOffset !== 0) {
+      const off = totalOffset * DEG2RAD;
+      const co = Math.cos(off), so = Math.sin(off);
+      const e2 = e * co + n * so, n2 = -e * so + n * co;
+      e = e2; n = n2;
+      const ue2 = ue * co + un * so, un2 = -ue * so + un * co;
+      ue = ue2; un = un2;
+    }
+
+    const k = 0.24;
+    state.smoothVec.e += (e - state.smoothVec.e) * k;
+    state.smoothVec.n += (n - state.smoothVec.n) * k;
+    state.smoothVec.u += (u - state.smoothVec.u) * k;
+    const len = Math.hypot(state.smoothVec.e, state.smoothVec.n, state.smoothVec.u) || 1;
+    state.smoothVec.e /= len; state.smoothVec.n /= len; state.smoothVec.u /= len;
+
+    state.smoothUp.e += (ue - state.smoothUp.e) * k;
+    state.smoothUp.n += (un - state.smoothUp.n) * k;
+    state.smoothUp.u += (uu - state.smoothUp.u) * k;
+
+    state.viewAz = normDeg(Math.atan2(state.smoothVec.e, state.smoothVec.n) * RAD2DEG);
+    state.viewAlt = Math.asin(clamp(state.smoothVec.u, -1, 1)) * RAD2DEG;
+
+    const fwd = state.smoothVec;
+    let rx = fwd.n, ry = -fwd.e, rz = 0;
+    const rLen = Math.hypot(rx, ry, rz);
+    if (rLen > 0.08) {
+      rx /= rLen; ry /= rLen;
+      const hx = ry * fwd.u, hy = -rx * fwd.u, hz = rx * fwd.n - ry * fwd.e;
+      const dotUp = state.smoothUp.e * hx + state.smoothUp.n * hy + state.smoothUp.u * hz;
+      const dotRight = state.smoothUp.e * rx + state.smoothUp.n * ry;
+      state.viewRoll = Math.atan2(dotRight, dotUp) * RAD2DEG;
+    }
+    updateSensorBadge();
+  }
+
+  function handleDeviceMotion(ev) {
+    const a = ev.accelerationIncludingGravity;
+    if (!a || (a.x === null && a.y === null && a.z === null)) return;
+    state.accel = { x: a.x || 0, y: a.y || 0, z: a.z || 0 };
+    if (state.sensorsEnabled && state.sensorSource === 'manual') {
+      const gLen = Math.hypot(state.accel.x, state.accel.y, state.accel.z);
+      if (gLen > 2) {
+        const sinAlt = clamp(state.accel.z / gLen, -1, 1);
+        state.viewAlt = state.viewAlt * 0.8 + (Math.asin(sinAlt) * RAD2DEG) * 0.2;
+        state.sensorSource = 'accel';
+        updateSensorBadge();
+      }
+    }
+  }
+
+  async function toggleSensors() {
+    if (state.sensorsEnabled) {
+      state.sensorsEnabled = false;
+      state.sensorSource = 'manual';
+      state.viewRoll = 0;
+      document.getElementById('btnSensors').classList.remove('active');
+      document.getElementById('btnSensorsText').textContent = 'Sensores';
+      updateSensorBadge();
+      return;
+    }
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') {
+          showHudToast('Permissão do giroscópio/bússola negada no navegador.', true);
+          return;
+        }
+      }
+      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+        try { await DeviceMotionEvent.requestPermission(); } catch (_) {}
+      }
+    } catch (_) {
+      showHudToast('Sensores exigem HTTPS no celular. No PC, arraste o céu!', true);
+      return;
+    }
+    state.sensorsEnabled = true;
+    state.slewTarget = null;
+    document.getElementById('btnSensors').classList.add('active');
+    document.getElementById('btnSensorsText').textContent = 'Mira Ativa';
+    updateSensorBadge();
+    if (!state.gpsLocked) requestGPS(true);
+  }
+
+  function updateSensorBadge() {
+    const dot = document.getElementById('sensorDot');
+    const lbl = document.getElementById('sensorLabel');
+    if (!state.sensorsEnabled) {
+      dot.className = 'dot off';
+      lbl.textContent = 'Manual (arraste)';
+      return;
+    }
+    const labels = {
+      absolute: 'Bússola + Acel. (Abs)',
+      webkit: 'Bússola iOS + Acel.',
+      relative: 'Giroscópio + Acel.',
+      accel: 'Acelerômetro',
+      manual: 'Aguardando sensor...'
+    };
+    dot.className = state.sensorSource === 'manual' ? 'dot warn' : 'dot live';
+    lbl.textContent = labels[state.sensorSource] || 'Sensores ativos';
+  }
+
+  /* ============================================================================
+     7. LIVE ADS-B FLIGHT FETCHER + ROUTE & AIRCRAFT ENRICHMENT
+     ============================================================================ */
+  let pollTimer = null;
+
+  async function fetchLiveFlights() {
+    if (state.demoMode) return;
+    const statusEl = document.getElementById('adsbStatusText');
+    const nowMs = Date.now();
+    try {
+      const res = await fetch(`/api/flights?lat=${state.lat.toFixed(4)}&lon=${state.lon.toFixed(4)}&dist=${state.radiusNm}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const list = Array.isArray(data.ac) ? data.ac : [];
+      if (!list.length) {
+        // Keep empty live state or gently note quiet airspace
+        state.aircraftMap.clear();
+        state.liveSourceLabel = (data.sources || ['ADS-B']).join(' + ');
+        statusEl.textContent = `Ao vivo (${state.liveSourceLabel}) • 0 aeronaves no raio de ${state.radiusNm} NM agora. Toque em "Demo" para testar com tráfego intenso.`;
+        updateTrafficPill();
+        renderFlightsList();
+        return;
+      }
+
+      const seen = new Set();
+      for (const raw of list) {
+        const hex = raw.hex;
+        seen.add(hex);
+        const existing = state.aircraftMap.get(hex);
+        const trail = existing ? [...existing.trail] : [];
+        if (!trail.length || haversineKm(trail[trail.length - 1].lat, trail[trail.length - 1].lon, raw.lat, raw.lon) > 0.35) {
+          trail.push({ lat: raw.lat, lon: raw.lon, altFt: raw.altFt, t: nowMs });
+          if (trail.length > 18) trail.shift();
+        }
+        const acObj = {
+          ...raw,
+          baseLat: raw.lat,
+          baseLon: raw.lon,
+          baseAltFt: raw.altFt,
+          fetchedAt: nowMs,
+          trail,
+          info: existing?.info || null
+        };
+        state.aircraftMap.set(hex, acObj);
+      }
+      // Prune stale aircraft no longer in range
+      for (const hex of state.aircraftMap.keys()) {
+        if (!seen.has(hex)) state.aircraftMap.delete(hex);
+      }
+
+      state.liveSourceLabel = (data.sources || ['ADS-B']).join(' + ');
+      statusEl.textContent = `Ao vivo (${state.liveSourceLabel}) • ${state.aircraftMap.size} aeronaves • Atualizado ${new Date().toLocaleTimeString('pt-BR')}`;
+      updateTrafficPill();
+
+      // Auto-select closest airborne aircraft on first load
+      if (!state.selectedHex || !state.aircraftMap.has(state.selectedHex)) {
+        autoSelectBestAircraft();
+      } else {
+        const sel = state.aircraftMap.get(state.selectedHex);
+        if (sel && !sel.info) enrichAircraft(sel);
+      }
+
+      // Silently enrich top 5 closest aircraft routes in background
+      enrichTopClosest();
+      renderFlightsList();
+      if (state.selectedHex) renderInspector();
+    } catch (err) {
+      // Fallback cleanly to realistic Demo traffic when running offline or in static sandbox preview
+      if (state.aircraftMap.size === 0) {
+        activateDemoTraffic(`Modo Demonstração ativo (servidor /api/flights indisponível aqui). Publique na Vercel para ADS-B ao vivo!`);
+      }
+    }
+  }
+
+  function activateDemoTraffic(reasonMsg) {
+    state.demoMode = true;
+    const nowMs = Date.now();
+    state.aircraftMap.clear();
+    const list = generateDemoTraffic(state.lat, state.lon, nowMs);
+    for (const ac of list) {
+      // Seed realistic past trail behind each demo aircraft
+      const backRad = ((ac.track + 180) % 360) * DEG2RAD;
+      const spdKmPerMin = (ac.gsKt * KT_TO_KMH) / 60;
+      for (let m = 5; m >= 1; m--) {
+        const distKm = spdKmPerMin * m * 0.6;
+        const dLat = (distKm * Math.cos(backRad)) / 111.32;
+        const dLon = (distKm * Math.sin(backRad)) / (111.32 * Math.cos(ac.lat * DEG2RAD));
+        ac.trail.push({
+          lat: ac.lat + dLat,
+          lon: ac.lon + dLon,
+          altFt: Math.max(500, ac.altFt - ac.vrateFpm * m * 0.6),
+          t: nowMs - m * 36000
+        });
+      }
+      state.aircraftMap.set(ac.hex, ac);
+    }
+    document.getElementById('btnToggleDemo').textContent = 'Simulação';
+    document.getElementById('btnToggleDemo').classList.add('amber');
+    document.getElementById('adsbStatusText').textContent = reasonMsg || 'Simulação realista ativa (aviões comerciais + helicópteros Águia/Helisul/R44).';
+    updateTrafficPill();
+    autoSelectBestAircraft();
+    renderFlightsList();
+    renderInspector();
+  }
+
+  function switchToLiveMode() {
+    state.demoMode = false;
+    state.aircraftMap.clear();
+    state.selectedHex = null;
+    document.getElementById('btnToggleDemo').textContent = 'Ao Vivo';
+    document.getElementById('btnToggleDemo').classList.remove('amber');
+    document.getElementById('trafficLabel').textContent = 'Conectando ADS-B...';
+    fetchLiveFlights();
+  }
+
+  async function enrichAircraft(ac) {
+    if (!ac || state.demoMode) return;
+    const cacheKey = `${ac.hex}_${ac.flight}`;
+    if (state.infoCache.has(cacheKey)) {
+      const cached = state.infoCache.get(cacheKey);
+      if (cached && !(cached instanceof Promise)) {
+        ac.info = cached;
+        return;
+      }
+      return;
+    }
+
+    const promise = (async () => {
+      try {
+        // 1. Try local Vercel proxy /api/flight-info first
+        let data = null;
+        try {
+          const r = await fetch(`/api/flight-info?callsign=${encodeURIComponent(ac.flight || '')}&hex=${encodeURIComponent(ac.hex)}`);
+          if (r.ok) data = await r.json();
+        } catch (_) {}
+
+        // 2. Fallback directly to api.adsbdb.com (supports CORS: *!)
+        if (!data) {
+          const [rRoute, rAc] = await Promise.all([
+            ac.flight ? fetch(`https://api.adsbdb.com/v0/callsign/${encodeURIComponent(ac.flight)}`).then(x => x.ok ? x.json() : null).catch(() => null) : null,
+            fetch(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(ac.hex)}`).then(x => x.ok ? x.json() : null).catch(() => null)
+          ]);
+          const fr = rRoute?.response?.flightroute;
+          const ai = rAc?.response?.aircraft;
+          data = {
+            callsignIata: fr?.callsign_iata || null,
+            airline: fr?.airline ? { name: fr.airline.name, iata: fr.airline.iata, icao: fr.airline.icao } : null,
+            origin: fr?.origin ? { iata: fr.origin.iata_code, icao: fr.origin.icao_code, name: fr.origin.name, city: fr.origin.municipality, lat: fr.origin.latitude, lon: fr.origin.longitude } : null,
+            destination: fr?.destination ? { iata: fr.destination.iata_code, icao: fr.destination.icao_code, name: fr.destination.name, city: fr.destination.municipality, lat: fr.destination.latitude, lon: fr.destination.longitude } : null,
+            aircraft: ai ? { manufacturer: ai.manufacturer, model: ai.type, icaoType: ai.icao_type, registration: ai.registration, owner: ai.registered_owner, ownerCountry: ai.registered_owner_country_name, photoUrl: ai.url_photo } : {}
+          };
+        }
+
+        state.infoCache.set(cacheKey, data);
+        const cur = state.aircraftMap.get(ac.hex);
+        if (cur) {
+          cur.info = data;
+          if (!cur.r && data?.aircraft?.registration) cur.r = data.aircraft.registration;
+          if (!cur.t && data?.aircraft?.icaoType) cur.t = data.aircraft.icaoType;
+        }
+        renderFlightsList();
+        if (state.selectedHex === ac.hex) renderInspector();
+      } catch (_) {
+        state.infoCache.set(cacheKey, {});
+      }
+    })();
+    state.infoCache.set(cacheKey, promise);
+  }
+
+  function enrichTopClosest() {
+    if (state.demoMode) return;
+    const obs = geodeticToECEF(state.lat, state.lon, state.altM);
+    const ranked = [...state.aircraftMap.values()]
+      .map(ac => ({ ac, dist: computeAircraftLookAngles(obs, ac.lat, ac.lon, ac.altFt * FT_TO_M).slantKm }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 6);
+    for (const item of ranked) {
+      if (!item.ac.info) enrichAircraft(item.ac);
+    }
+  }
+
+  function autoSelectBestAircraft() {
+    const obs = geodeticToECEF(state.lat, state.lon, state.altM);
+    let best = null, bestScore = -1e9;
+    for (const ac of state.aircraftMap.values()) {
+      const la = computeAircraftLookAngles(obs, ac.lat, ac.lon, ac.altFt * FT_TO_M);
+      if (la.alt < 1) continue;
+      const score = la.alt * 2 - la.slantKm * 0.4 + (ac.isHeli ? 15 : 0);
+      if (score > bestScore) { bestScore = score; best = { ac, la }; }
+    }
+    if (best) {
+      state.selectedHex = best.ac.hex;
+      if (!state.sensorsEnabled) {
+        state.viewAz = best.la.az;
+        state.viewAlt = clamp(best.la.alt, 8, 78);
+      }
+      enrichAircraft(best.ac);
+    }
+  }
+
+  function updateTrafficPill() {
+    let planes = 0, helis = 0;
+    for (const ac of state.aircraftMap.values()) {
+      if (ac.isHeli) helis++;
+      else planes++;
+    }
+    const dot = document.getElementById('trafficDot');
+    const lbl = document.getElementById('trafficLabel');
+    dot.className = state.demoMode ? 'dot warn' : 'dot live';
+    const modeTag = state.demoMode ? 'DEMO' : 'AO VIVO';
+    lbl.textContent = `${modeTag} • ${planes} aviões • ${helis} heli`;
+  }
+
+  /* ============================================================================
+     8. LIVE VHF ATC RADIO ENGINE + WEB AUDIO SPECTRUM & SIMULATOR
+     ============================================================================ */
+  const atcAudio = document.getElementById('atcAudio');
+  const spectrumCanvas = document.getElementById('atcSpectrum');
+  const spectrumCtx = spectrumCanvas.getContext('2d');
+  let radioAudioCtx = null, mediaSource = null, analyser = null, bandpass = null, gainNode = null;
+  let simAtcTimer = null;
+
+  function ensureRadioGraph() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return false;
+    if (!radioAudioCtx) {
+      radioAudioCtx = new Ctx();
+      bandpass = radioAudioCtx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.frequency.value = 1450;
+      bandpass.Q.value = 0.85;
+      analyser = radioAudioCtx.createAnalyser();
+      analyser.fftSize = 64;
+      gainNode = radioAudioCtx.createGain();
+      gainNode.gain.value = state.radioVolume;
+
+      try {
+        mediaSource = radioAudioCtx.createMediaElementSource(atcAudio);
+        connectRadioChain();
+      } catch (_) {
+        // Some browsers disallow re-creating MediaElementSource or tainted streams
+      }
+    }
+    if (radioAudioCtx.state === 'suspended') radioAudioCtx.resume();
+    return true;
+  }
+
+  function connectRadioChain() {
+    if (!mediaSource || !radioAudioCtx) return;
+    try { mediaSource.disconnect(); } catch (_) {}
+    try { bandpass.disconnect(); } catch (_) {}
+    try { analyser.disconnect(); } catch (_) {}
+    if (state.vhfFilterEnabled) {
+      mediaSource.connect(bandpass);
+      bandpass.connect(analyser);
+    } else {
+      mediaSource.connect(analyser);
+    }
+    analyser.connect(gainNode);
+    gainNode.connect(radioAudioCtx.destination);
+  }
+
+  function tuneAtcChannel(ch, autoPlay = true) {
+    if (!ch) return;
+    stopSimVhf();
+    state.tunedChannel = ch;
+    document.getElementById('radioFreqDisplay').textContent = ch.freq || ch.mount;
+    document.getElementById('radioStationTitle').textContent = ch.name;
+    document.getElementById('radioStationSub').textContent = ch.desc || 'Canal VHF Aeronáutico ao vivo';
+    document.getElementById('atcHudFreq').textContent = `${ch.freq || ''} • ${ch.name}`;
+    document.getElementById('atcHudBar').classList.add('visible');
+    renderAtcList();
+    if (autoPlay) playLiveAtc();
+  }
+
+  async function playLiveAtc() {
+    stopSimVhf();
+    const ch = state.tunedChannel;
+    if (!ch) return;
+    state.radioPlaying = true;
+    setRadioUiState('Conectando à torre...', 'warn');
+    document.getElementById('atcHudBar').classList.add('visible');
+
+    try {
+      ensureRadioGraph();
+      atcAudio.volume = state.radioVolume;
+      // Add cache-buster query param for Icecast live mount reconnection
+      const sep = ch.url.includes('?') ? '&' : '?';
+      atcAudio.src = `${ch.url}${sep}t=${Date.now()}`;
+      await atcAudio.play();
+      setRadioUiState('AO VIVO — Aguardando fonia VHF (piloto ↔ torre)', 'live');
+      showHudToast(`Sintonizado: ${ch.freq} — ${ch.name}`);
+    } catch (err) {
+      // Fallback: try without crossorigin/WebAudio graph if CORS tainted audio
+      try {
+        atcAudio.removeAttribute('crossorigin');
+        atcAudio.src = ch.url;
+        await atcAudio.play();
+        setRadioUiState('AO VIVO — Escutando frequência VHF', 'live');
+      } catch (err2) {
+        state.radioPlaying = false;
+        setRadioUiState('Stream indisponível aqui — toque em "Simular VHF" ou troque a torre', 'err');
+        showHudToast('Não foi possível conectar ao stream de áudio neste ambiente. Use "Simular VHF" para testar!', true);
+      }
+    }
+  }
+
+  function stopLiveAtc() {
+    stopSimVhf();
+    atcAudio.pause();
+    atcAudio.removeAttribute('src');
+    atcAudio.load();
+    state.radioPlaying = false;
+    setRadioUiState('Rádio em espera (Standby)', 'off');
+  }
+
+  function setRadioUiState(statusText, mode) {
+    state.radioStatus = statusText;
+    document.getElementById('radioStationSub').textContent = statusText;
+    document.getElementById('atcHudStatus').textContent = statusText;
+    const badge = document.getElementById('radioLiveBadge');
+    const playBtn = document.getElementById('btnRadioPlay');
+    const hudBtn = document.getElementById('btnHudRadioToggle');
+    const hudBar = document.getElementById('atcHudBar');
+    const topAtcBtn = document.getElementById('btnHudAtc');
+
+    if (mode === 'live') {
+      badge.className = 'badge live';
+      badge.textContent = 'ON AIR';
+      playBtn.textContent = 'Desligar Rádio';
+      playBtn.className = 'btn danger';
+      hudBtn.textContent = 'Parar';
+      hudBtn.className = 'btn sm danger';
+      hudBar.classList.add('playing');
+      topAtcBtn.classList.add('active');
+    } else if (mode === 'sim') {
+      badge.className = 'badge amber';
+      badge.textContent = 'SIM VHF';
+      playBtn.textContent = 'Ouvir Ao Vivo';
+      playBtn.className = 'btn primary';
+      hudBtn.textContent = 'Parar';
+      hudBtn.className = 'btn sm amber';
+      hudBar.classList.add('playing');
+      topAtcBtn.classList.add('active');
+    } else if (mode === 'warn') {
+      badge.className = 'badge amber';
+      badge.textContent = 'CONECTANDO';
+      playBtn.textContent = 'Cancelar';
+      playBtn.className = 'btn amber';
+      hudBtn.textContent = '...';
+    } else {
+      badge.className = 'badge muted';
+      badge.textContent = 'STANDBY';
+      playBtn.textContent = 'Ouvir Ao Vivo';
+      playBtn.className = 'btn primary';
+      hudBtn.textContent = 'Ouvir';
+      hudBtn.className = 'btn sm primary';
+      hudBar.classList.remove('playing');
+      topAtcBtn.classList.remove('active');
+    }
+  }
+
+  // Synthesized realistic VHF squelch burst + Portuguese phraseology demo (when offline / preview)
+  function playVhfBurstSound() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!radioAudioCtx) radioAudioCtx = new Ctx();
+      if (radioAudioCtx.state === 'suspended') radioAudioCtx.resume();
+      const dur = 0.22;
+      const buf = radioAudioCtx.createBuffer(1, radioAudioCtx.sampleRate * dur, radioAudioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * 0.14;
+      const noise = radioAudioCtx.createBufferSource();
+      noise.buffer = buf;
+      const bp = radioAudioCtx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 2.0;
+      const g = radioAudioCtx.createGain();
+      g.gain.setValueAtTime(0.01, radioAudioCtx.currentTime);
+      g.gain.linearRampToValueAtTime(0.18 * state.radioVolume, radioAudioCtx.currentTime + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, radioAudioCtx.currentTime + dur);
+      noise.connect(bp); bp.connect(g); g.connect(radioAudioCtx.destination);
+      noise.start();
+    } catch (_) {}
+  }
+
+  function toggleSimVhf() {
+    if (state.radioSimMode) {
+      stopSimVhf();
+      setRadioUiState('Simulador VHF encerrado', 'off');
+      return;
+    }
+    stopLiveAtc();
+    state.radioSimMode = true;
+    const logEl = document.getElementById('atcSimLog');
+    logEl.classList.add('visible');
+    logEl.innerHTML = '';
+    document.getElementById('atcHudBar').classList.add('visible');
+    setRadioUiState('Simulador VHF ativo (fonia realista das aeronaves no céu)', 'sim');
+
+    const emitLine = () => {
+      const acList = [...state.aircraftMap.values()];
+      const pick = (state.selectedHex && state.aircraftMap.get(state.selectedHex)) || acList[Math.floor(Math.random() * acList.length)];
+      const cs = pick ? (pick.flight || pick.r || 'PT-ABC') : 'TAM3092';
+      const alt = pick ? Math.max(2500, Math.round(pick.altFt / 500) * 500) : 7000;
+      const hdg = pick ? String(Math.round(pick.track)).padStart(3, '0') : '140';
+      const isHeli = pick?.isHeli;
+
+      const scripts = isHeli ? [
+        `[PILOTO ${cs}] Torre Marte, ${cs} helicóptero setor sul a ${alt} pés, solicita cruzamento corredor Pinheiros.`,
+        `[TORRE SBMT] ${cs}, autorizado corredor Pinheiros a ${alt} pés, ajuste QNH 1016, reporte vertical Paulista.`,
+        `[PILOTO ${cs}] Ciente QNH 1016, reportando vertical Paulista, ${cs}.`
+      ] : [
+        `[CONTROLE SP] ${cs}, reduza para 190 nós, curve proa ${hdg} e desça para ${alt} pés no ajuste 1015.`,
+        `[PILOTO ${cs}] Proa ${hdg}, descendo ${alt} pés, 190 nós, ${cs}.`,
+        `[TORRE] ${cs}, vento 140 graus 8 nós, pista 10L livre pouso!`
+      ];
+      const msg = scripts[Math.floor(Math.random() * scripts.length)];
+      const ts = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+      playVhfBurstSound();
+      if ('speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(msg.replace(/^\[[^\]]+\]\s*/, ''));
+          u.lang = 'pt-BR'; u.rate = 1.18; u.pitch = isHeli ? 1.05 : 0.92; u.volume = state.radioVolume;
+          window.speechSynthesis.speak(u);
+        } catch (_) {}
+      }
+      const line = document.createElement('div');
+      line.style.marginBottom = '4px';
+      line.innerHTML = `<span style="color:var(--accent-amber)">${ts}</span> ${msg}`;
+      logEl.prepend(line);
+      document.getElementById('atcHudStatus').textContent = msg;
+    };
+
+    emitLine();
+    simAtcTimer = setInterval(emitLine, 6500);
+  }
+
+  function stopSimVhf() {
+    state.radioSimMode = false;
+    if (simAtcTimer) { clearInterval(simAtcTimer); simAtcTimer = null; }
+    if ('speechSynthesis' in window) { try { window.speechSynthesis.cancel(); } catch (_) {} }
+  }
+
+  function findBestAtcForContext(ac = null) {
+    const refLat = ac ? ac.lat : state.lat;
+    const refLon = ac ? ac.lon : state.lon;
+    const wantHeli = ac ? ac.isHeli : false;
+
+    const scored = state.atcChannels.map(ch => {
+      const dist = (ch.lat !== undefined && ch.lon !== undefined) ? haversineKm(refLat, refLon, ch.lat, ch.lon) : 2000;
+      const heliBonus = (wantHeli && ch.isHeli) ? -120 : 0;
+      return { ch, score: dist + heliBonus, dist };
+    }).sort((a, b) => a.score - b.score);
+
+    return scored[0]?.ch || CURATED_ATC_CHANNELS[0];
+  }
+
+  async function syncLiveAtcDirectory() {
+    try {
+      let data = null;
+      try {
+        const r = await fetch('/api/atc-channels');
+        if (r.ok) data = await r.json();
+      } catch (_) {}
+      if (!data || !data.channels?.length) {
+        const r2 = await fetch('https://liveatc.com.br/status-json.xsl');
+        if (r2.ok) {
+          const ice = await r2.json();
+          const raw = ice?.icestats?.source;
+          const arr = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+          data = {
+            ok: true,
+            channels: arr.map(s => {
+              const lu = String(s.listenurl || '');
+              const mount = lu.includes(':8000/') ? lu.split(':8000/')[1] : lu.replace(/^https?:\/\/[^/]+\//, '');
+              return { mount, url: `https://liveatc.com.br/${encodeURI(mount)}`, name: String(s.server_name || mount).trim(), genre: String(s.genre || 'ATC').trim() };
+            })
+          };
+        }
+      }
+      if (!data?.channels?.length) return;
+
+      const liveSet = new Set(data.channels.map(c => c.mount));
+      // Mark curated channels that are confirmed online right now
+      const merged = CURATED_ATC_CHANNELS.map(ch => ({
+        ...ch,
+        online: ch.url.includes('d.liveatc.net') ? true : liveSet.has(ch.mount)
+      }));
+
+      // Append additional live Brazilian mounts discovered dynamically
+      const curatedMounts = new Set(CURATED_ATC_CHANNELS.map(c => c.mount));
+      for (const dyn of data.channels) {
+        if (curatedMounts.has(dyn.mount)) continue;
+        const mLow = dyn.mount.toLowerCase();
+        let region = 'sp', lat = -23.55, lon = -46.63;
+        if (mLow.includes('rio') || mLow.includes('sj-')) { region = 'rj'; lat = -22.91; lon = -43.17; }
+        else if (mLow.includes('bh') || mLow.includes('cnf') || mLow.includes('cf')) { region = 'bh'; lat = -19.85; lon = -43.95; }
+        else if (mLow.includes('bsb') || mLow.includes('accbs') || mLow.includes('sbnf') || mLow.includes('maringa') || mLow.includes('126.5') || mLow.includes('132.8')) { region = 'bsb'; lat = -15.87; lon = -47.91; }
+        merged.push({
+          id: 'dyn-' + dyn.mount,
+          mount: dyn.mount,
+          url: dyn.url,
+          freq: dyn.mount.match(/\d{3}\.\d+/) ? `${dyn.mount.match(/\d{3}\.\d+/)[0]} MHz` : dyn.genre,
+          name: `${dyn.name} (${dyn.mount})`,
+          desc: `Canal ao vivo • ${dyn.genre}`,
+          region,
+          cat: dyn.genre.toUpperCase().slice(0, 4),
+          lat,
+          lon,
+          isHeli: /heli|marte|corredor|vfr|cavex/i.test(dyn.name + dyn.mount),
+          online: true
+        });
+      }
+      state.atcChannels = merged;
+      renderAtcList();
+    } catch (_) {
+      renderAtcList();
+    }
+  }
+
+  function renderAtcList() {
+    const container = document.getElementById('atcChannelList');
+    let list = state.atcChannels.map(ch => ({
+      ...ch,
+      distKm: (ch.lat !== undefined) ? Math.round(haversineKm(state.lat, state.lon, ch.lat, ch.lon)) : 9999
+    }));
+
+    if (state.atcFilter === 'nearest') {
+      list.sort((a, b) => a.distKm - b.distKm);
+    } else if (state.atcFilter === 'heli') {
+      list = list.filter(c => c.isHeli).sort((a, b) => a.distKm - b.distKm);
+    } else {
+      list = list.filter(c => c.region === state.atcFilter);
+    }
+
+    document.getElementById('atcCount').textContent = `${list.length} canais`;
+    container.innerHTML = list.slice(0, 45).map(ch => {
+      const isTuned = state.tunedChannel && state.tunedChannel.id === ch.id;
+      const distTxt = ch.distKm < 9000 ? `${ch.distKm} km` : 'Intl';
+      const badgeCls = ch.isHeli ? 'heli' : (ch.cat === 'TWR' ? 'amber' : 'plane');
+      return `
+        <div class="atc-channel-card ${isTuned ? 'tuned' : ''}" data-atc-id="${ch.id}">
+          <div style="min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <span class="mono" style="font-size:12px;font-weight:800;color:var(--accent-cyan);">${ch.freq}</span>
+              <span class="badge ${badgeCls}">${ch.isHeli ? 'HELI / VFR' : ch.cat}</span>
+              <span style="font-size:10.5px;color:var(--text-muted);">${distTxt}</span>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;color:var(--text-main);margin-top:2px;">${ch.name}</div>
+            <div style="font-size:11px;color:var(--text-dim);">${ch.desc}</div>
+          </div>
+          <button class="btn sm ${isTuned && state.radioPlaying ? 'active' : 'primary'}">${isTuned && state.radioPlaying ? 'No Ar' : 'Ouvir'}</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function drawAtcSpectrum() {
+    const rect = spectrumCanvas.getBoundingClientRect();
+    const w = rect.width || 300, h = rect.height || 44;
+    if (spectrumCanvas.width !== Math.round(w) || spectrumCanvas.height !== Math.round(h)) {
+      spectrumCanvas.width = Math.round(w);
+      spectrumCanvas.height = Math.round(h);
+    }
+    spectrumCtx.clearRect(0, 0, w, h);
+
+    const bars = 28;
+    const gap = 3;
+    const bw = (w - gap * (bars + 1)) / bars;
+    const nv = state.nightVision;
+    const colActive = nv ? '#ff4444' : '#38bdf8';
+    const colPeak = nv ? '#ff7755' : '#10b981';
+
+    let freqData = null;
+    if (analyser && state.radioPlaying) {
+      freqData = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(freqData);
+    }
+
+    const vuSpans = document.querySelectorAll('#vuMini span');
+    const t = Date.now() / 120;
+    for (let i = 0; i < bars; i++) {
+      let val = 0.08;
+      if (state.radioPlaying) {
+        if (freqData && freqData.length) {
+          const raw = freqData[i % freqData.length] / 255;
+          val = Math.max(0.12, raw);
+        } else {
+          val = 0.14 + 0.22 * Math.abs(Math.sin(t + i * 0.55));
+        }
+      } else if (state.radioSimMode) {
+        val = 0.15 + 0.65 * Math.abs(Math.sin(t * 1.4 + i * 0.7)) * (Math.sin(t * 0.25) > -0.2 ? 1 : 0.25);
+      }
+      const bh = Math.max(3, val * (h - 6));
+      spectrumCtx.fillStyle = val > 0.55 ? colPeak : colActive;
+      spectrumCtx.fillRect(gap + i * (bw + gap), h - bh - 3, bw, bh);
+
+      if (i < vuSpans.length) {
+        vuSpans[i].style.height = `${Math.round(clamp(val * 100, 18, 100))}%`;
+      }
+    }
+  }
+
+  /* ============================================================================
+     9. LOCK BEEP & HAPTICS
+     ============================================================================ */
+  let beepCtx = null;
+  function playLockBeep() {
+    if (!state.audioBeepEnabled) return;
+    const canInteract = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+    if (!canInteract) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate([30, 25, 45]);
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!beepCtx) beepCtx = new Ctx();
+      if (beepCtx.state === 'suspended') beepCtx.resume();
+      const osc = beepCtx.createOscillator();
+      const gain = beepCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(920, beepCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1380, beepCtx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.06, beepCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, beepCtx.currentTime + 0.15);
+      osc.connect(gain); gain.connect(beepCtx.destination);
+      osc.start(); osc.stop(beepCtx.currentTime + 0.16);
+    } catch (_) {}
+  }
+
+  /* ============================================================================
+     10. 3D PERSPECTIVE SKY RENDERER (AIRPLANES, HELICOPTERS, TRAILS, RETICLE)
+     ============================================================================ */
+  const skyCanvas = document.getElementById('skyCanvas');
+  const skyCtx = skyCanvas.getContext('2d');
+  const radarCanvas = document.getElementById('radarCanvas');
+  const radarCtx = radarCanvas.getContext('2d');
+  let lastHitTargets = []; // Screen bounding boxes for tap-to-select!
+
+  function azAltToUnitVec(azDeg, altDeg) {
+    const az = azDeg * DEG2RAD, alt = altDeg * DEG2RAD;
+    const ca = Math.cos(alt);
+    return { e: ca * Math.sin(az), n: ca * Math.cos(az), u: Math.sin(alt) };
+  }
+
+  function buildCameraBasis(azDeg, altDeg, rollDeg) {
+    const fwd = azAltToUnitVec(azDeg, altDeg);
+    const azRad = azDeg * DEG2RAD;
+    let rx = Math.cos(azRad), ry = -Math.sin(azRad), rz = 0;
+    let ux = ry * fwd.u - rz * fwd.n;
+    let uy = rz * fwd.e - rx * fwd.u;
+    let uz = rx * fwd.n - ry * fwd.e;
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    ux /= uLen; uy /= uLen; uz /= uLen;
+
+    if (Math.abs(rollDeg) > 0.1) {
+      const r = -rollDeg * DEG2RAD;
+      const cr = Math.cos(r), sr = Math.sin(r);
+      const rx2 = rx * cr + ux * sr, ry2 = ry * cr + uy * sr, rz2 = rz * cr + uz * sr;
+      const ux2 = -rx * sr + ux * cr, uy2 = -ry * sr + uy * cr, uz2 = -rz * sr + uz * cr;
+      rx = rx2; ry = ry2; rz = rz2; ux = ux2; uy = uy2; uz = uz2;
+    }
+    return { fwd, right: { e: rx, n: ry, u: rz }, up: { e: ux, n: uy, u: uz } };
+  }
+
+  function projectToScreen(azDeg, altDeg, basis, w, h, focalPx) {
+    const v = azAltToUnitVec(azDeg, altDeg);
+    const z = v.e * basis.fwd.e + v.n * basis.fwd.n + v.u * basis.fwd.u;
+    const x = v.e * basis.right.e + v.n * basis.right.n + v.u * basis.right.u;
+    const y = v.e * basis.up.e + v.n * basis.up.n + v.u * basis.up.u;
+    const angDeg = Math.acos(clamp(z, -1, 1)) * RAD2DEG;
+    if (z <= 0.08) {
+      return { visible: false, inFrame: false, sx: w / 2 + x * 1000, sy: h / 2 - y * 1000, x, y, z, angDeg };
+    }
+    const sx = w / 2 + (x / z) * focalPx;
+    const sy = h / 2 - (y / z) * focalPx;
+    const inFrame = sx >= -50 && sx <= w + 50 && sy >= -50 && sy <= h + 50;
+    return { visible: true, inFrame, sx, sy, x, y, z, angDeg };
+  }
+
+  function drawAirplaneIcon(ctx, x, y, angleRad, scale, color, isSelected) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angleRad);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = isSelected ? '#ffffff' : 'rgba(5,8,15,0.85)';
+    ctx.lineWidth = 1.2 / scale;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(2.4, -3);
+    ctx.lineTo(11, 2);
+    ctx.lineTo(11, 4.8);
+    ctx.lineTo(2.4, 2.5);
+    ctx.lineTo(1.8, 8.2);
+    ctx.lineTo(5.2, 10.5);
+    ctx.lineTo(5.2, 12.2);
+    ctx.lineTo(0, 10.5);
+    ctx.lineTo(-5.2, 12.2);
+    ctx.lineTo(-5.2, 10.5);
+    ctx.lineTo(-1.8, 8.2);
+    ctx.lineTo(-2.4, 2.5);
+    ctx.lineTo(-11, 4.8);
+    ctx.lineTo(-11, 2);
+    ctx.lineTo(-2.4, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawHelicopterIcon(ctx, x, y, scale, color, isSelected, timeMs) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    // Spinning main rotor blades
+    const spin = (timeMs / 90) % TWOPI;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(spin) * -11, Math.sin(spin) * -11);
+    ctx.lineTo(Math.cos(spin) * 11, Math.sin(spin) * 11);
+    ctx.moveTo(Math.cos(spin + Math.PI / 2) * -11, Math.sin(spin + Math.PI / 2) * -11);
+    ctx.lineTo(Math.cos(spin + Math.PI / 2) * 11, Math.sin(spin + Math.PI / 2) * 11);
+    ctx.stroke();
+    // Rotor disk ring
+    ctx.strokeStyle = isSelected ? '#ffffff' : color;
+    ctx.globalAlpha = 0.45;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11, 0, TWOPI);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    // Fuselage cabin
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 3.6, 5.2, 0, 0, TWOPI);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function updateInterpolatedAircraft(nowMs) {
+    const obs = geodeticToECEF(state.lat, state.lon, state.altM);
+    const list = [];
+    for (const ac of state.aircraftMap.values()) {
+      const dtSec = clamp((nowMs - ac.fetchedAt) / 1000, 0, 45);
+      // Dead-reckoning smooth extrapolation along track & vertical rate
+      const distM = ac.gsKt * KT_TO_MS * dtSec;
+      const trkRad = ac.track * DEG2RAD;
+      const dLat = (distM * Math.cos(trkRad)) / 111320;
+      const dLon = (distM * Math.sin(trkRad)) / (111320 * Math.max(0.15, Math.cos(ac.baseLat * DEG2RAD)));
+      let curLat = ac.baseLat + dLat;
+      let curLon = ac.baseLon + dLon;
+      let curAltFt = Math.max(300, ac.baseAltFt + (ac.vrateFpm / 60) * dtSec);
+
+      // In demo mode, keep aircraft gently looping inside local airspace so sky stays lively!
+      if (state.demoMode && haversineKm(state.lat, state.lon, curLat, curLon) > 75) {
+        ac.baseLat = state.lat - (curLat - state.lat) * 0.72;
+        ac.baseLon = state.lon - (curLon - state.lon) * 0.72;
+        ac.fetchedAt = nowMs;
+        ac.trail = [];
+        curLat = ac.baseLat;
+        curLon = ac.baseLon;
+      }
+
+      ac.lat = curLat;
+      ac.lon = curLon;
+      ac.altFt = curAltFt;
+
+      const la = computeAircraftLookAngles(obs, curLat, curLon, curAltFt * FT_TO_M);
+      // Also compute future 45-second point for 3D projected flight direction & icon rotation!
+      const futDistM = Math.max(600, ac.gsKt * KT_TO_MS * 45);
+      const futLat = curLat + (futDistM * Math.cos(trkRad)) / 111320;
+      const futLon = curLon + (futDistM * Math.sin(trkRad)) / (111320 * Math.max(0.15, Math.cos(curLat * DEG2RAD)));
+      const futAltFt = Math.max(300, curAltFt + (ac.vrateFpm / 60) * 45);
+      const futLa = computeAircraftLookAngles(obs, futLat, futLon, futAltFt * FT_TO_M);
+
+      list.push({ ac, ...la, futLa });
+    }
+    list.sort((a, b) => a.slantKm - b.slantKm);
+    state.renderedAircraft = list;
+  }
+
+  function drawSkyScene(nowDate) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = skyCanvas.getBoundingClientRect();
+    const w = rect.width, h = rect.height;
+    if (skyCanvas.width !== Math.round(w * dpr) || skyCanvas.height !== Math.round(h * dpr)) {
+      skyCanvas.width = Math.round(w * dpr);
+      skyCanvas.height = Math.round(h * dpr);
+    }
+    skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    skyCtx.clearRect(0, 0, w, h);
+
+    const nv = state.nightVision;
+    const cPrimary = nv ? '#ff3838' : '#38bdf8';
+    const cAmber = nv ? '#ff6a45' : '#f59e0b';
+    const cGreen = nv ? '#ff2b2b' : '#10b981';
+    const cHeli = nv ? '#ff7a59' : '#34d399';
+    const cGrid = nv ? 'rgba(255,55,55,0.18)' : 'rgba(148,163,184,0.16)';
+    const cText = nv ? '#ff7070' : '#f1f5f9';
+    const cDim = nv ? 'rgba(255,90,90,0.68)' : 'rgba(148,163,184,0.78)';
+
+    const basis = buildCameraBasis(state.viewAz, state.viewAlt, state.viewRoll);
+    const minDim = Math.min(w, h);
+    const focalPx = (minDim / 2) / Math.tan((state.fovDeg * 0.5) * DEG2RAD);
+    const jd = dateToJD(nowDate);
+    const nowMs = nowDate.getTime();
+    const obs = geodeticToECEF(state.lat, state.lon, state.altM);
+
+    // 1. Dynamic Sky Gradient (Day / Twilight / Night) when AR camera is off
+    if (!state.cameraActive) {
+      const sunAlt = state.sunPos.alt;
+      const grad = skyCtx.createLinearGradient(0, 0, 0, h);
+      if (nv) {
+        grad.addColorStop(0, '#000000');
+        grad.addColorStop(1, '#120202');
+      } else if (sunAlt > 6) {
+        grad.addColorStop(0, '#0a1f3d');
+        grad.addColorStop(0.65, '#12325c');
+        grad.addColorStop(1, '#183f6b');
+      } else if (sunAlt > -8) {
+        grad.addColorStop(0, '#091529');
+        grad.addColorStop(0.65, '#1a2c4a');
+        grad.addColorStop(1, '#2d2a3d');
+      } else {
+        grad.addColorStop(0, '#040812');
+        grad.addColorStop(1, '#0c182c');
+      }
+      skyCtx.fillStyle = grad;
+      skyCtx.fillRect(0, 0, w, h);
+    }
+
+    // 2. Altitude / Azimuth Celestial Grid
+    skyCtx.lineWidth = 1;
+    for (const altRing of [0, 15, 30, 45, 60, 75]) {
+      skyCtx.beginPath();
+      let started = false;
+      skyCtx.strokeStyle = altRing === 0 ? (nv ? 'rgba(255,70,70,0.58)' : 'rgba(56,189,248,0.48)') : cGrid;
+      skyCtx.setLineDash(altRing === 0 ? [] : [4, 6]);
+      for (let az = 0; az <= 360; az += 5) {
+        const p = projectToScreen(az, altRing, basis, w, h, focalPx);
+        if (p.visible && p.z > 0.12) {
+          if (!started) { skyCtx.moveTo(p.sx, p.sy); started = true; }
+          else skyCtx.lineTo(p.sx, p.sy);
+        } else started = false;
+      }
+      skyCtx.stroke();
+    }
+    skyCtx.setLineDash([]);
+
+    skyCtx.strokeStyle = cGrid;
+    for (let az = 0; az < 360; az += 45) {
+      skyCtx.beginPath();
+      let started = false;
+      for (let alt = 0; alt <= 85; alt += 5) {
+        const p = projectToScreen(az, alt, basis, w, h, focalPx);
+        if (p.visible && p.z > 0.12) {
+          if (!started) { skyCtx.moveTo(p.sx, p.sy); started = true; }
+          else skyCtx.lineTo(p.sx, p.sy);
+        } else started = false;
+      }
+      skyCtx.stroke();
+    }
+
+    // Horizon cardinal markers
+    skyCtx.font = '700 13px ' + getComputedStyle(document.body).fontFamily;
+    skyCtx.textAlign = 'center';
+    skyCtx.textBaseline = 'middle';
+    for (const c of [{ az: 0, label: 'N', main: true }, { az: 45, label: 'NE' }, { az: 90, label: 'L', main: true }, { az: 135, label: 'SE' }, { az: 180, label: 'S', main: true }, { az: 225, label: 'SO' }, { az: 270, label: 'O', main: true }, { az: 315, label: 'NO' }]) {
+      const p = projectToScreen(c.az, 1.4, basis, w, h, focalPx);
+      if (p.visible && p.inFrame) {
+        skyCtx.fillStyle = c.label === 'N' ? cAmber : (c.main ? cPrimary : cDim);
+        skyCtx.fillText(c.label, p.sx, p.sy - 8);
+      }
+    }
+
+    // Zenith marker
+    const zp = projectToScreen(0, 90, basis, w, h, focalPx);
+    if (zp.visible && zp.inFrame) {
+      skyCtx.strokeStyle = cPrimary;
+      skyCtx.lineWidth = 1.2;
+      skyCtx.beginPath();
+      skyCtx.arc(zp.sx, zp.sy, 7, 0, TWOPI);
+      skyCtx.moveTo(zp.sx - 11, zp.sy); skyCtx.lineTo(zp.sx + 11, zp.sy);
+      skyCtx.moveTo(zp.sx, zp.sy - 11); skyCtx.lineTo(zp.sx, zp.sy + 11);
+      skyCtx.stroke();
+      skyCtx.fillStyle = cDim;
+      skyCtx.font = '600 10.5px ' + getComputedStyle(document.body).fontFamily;
+      skyCtx.fillText('ZÊNITE (90°)', zp.sx, zp.sy + 19);
+    }
+
+    // 3. Stars (at night), Sun & Moon (24h compass calibration references!)
+    if (state.sunPos.alt < 2) {
+      for (const st of BRIGHT_STARS) {
+        const pos = raDecToAzAlt(st.ra * 15 * DEG2RAD, st.dec * DEG2RAD, jd, state.lat, state.lon);
+        if (pos.alt < 0) continue;
+        const p = projectToScreen(pos.az, pos.alt, basis, w, h, focalPx);
+        if (!p.visible || !p.inFrame) continue;
+        skyCtx.fillStyle = nv ? 'rgba(255,100,100,0.55)' : 'rgba(226,238,255,0.55)';
+        skyCtx.beginPath();
+        skyCtx.arc(p.sx, p.sy, clamp(2.6 - st.mag * 0.5, 1.2, 3.2), 0, TWOPI);
+        skyCtx.fill();
+      }
+    }
+
+    if (state.sunPos.alt > -2) {
+      const sp = projectToScreen(state.sunPos.az, state.sunPos.alt, basis, w, h, focalPx);
+      if (sp.visible && sp.inFrame) {
+        skyCtx.fillStyle = nv ? 'rgba(255,80,80,0.22)' : 'rgba(253,224,71,0.22)';
+        skyCtx.beginPath(); skyCtx.arc(sp.sx, sp.sy, 17, 0, TWOPI); skyCtx.fill();
+        skyCtx.fillStyle = nv ? '#ff7777' : '#fde047';
+        skyCtx.beginPath(); skyCtx.arc(sp.sx, sp.sy, 8, 0, TWOPI); skyCtx.fill();
+        skyCtx.fillStyle = cDim;
+        skyCtx.font = '600 10.5px ' + getComputedStyle(document.body).fontFamily;
+        skyCtx.fillText('Sol (Calibração)', sp.sx, sp.sy + 23);
+      }
+    }
+
+    if (state.moonPos.alt > -2) {
+      const mp = projectToScreen(state.moonPos.az, state.moonPos.alt, basis, w, h, focalPx);
+      if (mp.visible && mp.inFrame) {
+        skyCtx.fillStyle = nv ? 'rgba(255,90,90,0.22)' : 'rgba(254,243,199,0.20)';
+        skyCtx.beginPath(); skyCtx.arc(mp.sx, mp.sy, 13, 0, TWOPI); skyCtx.fill();
+        skyCtx.fillStyle = nv ? '#ff7777' : '#fef3c7';
+        skyCtx.beginPath(); skyCtx.arc(mp.sx, mp.sy, 6.5, 0, TWOPI); skyCtx.fill();
+        skyCtx.fillStyle = cDim;
+        skyCtx.font = '600 10.5px ' + getComputedStyle(document.body).fontFamily;
+        skyCtx.fillText('Lua (Calibração)', mp.sx, mp.sy + 20);
+      }
+    }
+
+    // 4. Render Live Airplanes & Helicopters + 3D Trails & Future Heading Vectors
+    lastHitTargets = [];
+    const filteredSet = new Set(getFilteredAircraft().map(x => x.ac.hex));
+
+    for (const item of state.renderedAircraft) {
+      const ac = item.ac;
+      if (item.alt < -1) continue;
+      const isSelected = ac.hex === state.selectedHex;
+      if (!isSelected && !filteredSet.has(ac.hex)) continue;
+
+      const p = projectToScreen(item.az, item.alt, basis, w, h, focalPx);
+      const fp = projectToScreen(item.futLa.az, item.futLa.alt, basis, w, h, focalPx);
+
+      // Draw 3D past trail + future dashed heading vector for selected (or close) aircraft
+      if (isSelected || item.slantKm < 35) {
+        if (ac.trail.length > 1) {
+          skyCtx.save();
+          skyCtx.strokeStyle = ac.isHeli ? (nv ? 'rgba(255,110,80,0.55)' : 'rgba(52,211,153,0.55)') : (nv ? 'rgba(255,70,70,0.5)' : 'rgba(56,189,248,0.48)');
+          skyCtx.lineWidth = isSelected ? 2.2 : 1.3;
+          skyCtx.beginPath();
+          let started = false;
+          for (const tp of ac.trail) {
+            const tla = computeAircraftLookAngles(obs, tp.lat, tp.lon, tp.altFt * FT_TO_M);
+            const sp = projectToScreen(tla.az, tla.alt, basis, w, h, focalPx);
+            if (sp.visible && sp.z > 0.1) {
+              if (!started) { skyCtx.moveTo(sp.sx, sp.sy); started = true; }
+              else skyCtx.lineTo(sp.sx, sp.sy);
+            } else started = false;
+          }
+          if (p.visible && p.z > 0.1 && started) skyCtx.lineTo(p.sx, p.sy);
+          skyCtx.stroke();
+          skyCtx.restore();
+        }
+        // Dashed future vector
+        if (p.visible && fp.visible && p.z > 0.1 && fp.z > 0.1) {
+          skyCtx.save();
+          skyCtx.strokeStyle = isSelected ? cAmber : 'rgba(148,163,184,0.35)';
+          skyCtx.lineWidth = isSelected ? 1.8 : 1.1;
+          skyCtx.setLineDash([5, 5]);
+          skyCtx.beginPath();
+          skyCtx.moveTo(p.sx, p.sy);
+          skyCtx.lineTo(fp.sx, fp.sy);
+          skyCtx.stroke();
+          skyCtx.restore();
+        }
+      }
+
+      if (!p.visible || !p.inFrame) continue;
+
+      const isEmg = ac.squawk === '7700' || ac.squawk === '7600' || ac.squawk === '7500';
+      const iconColor = isEmg ? '#ef4444' : (isSelected ? cAmber : (ac.isHeli ? cHeli : cPrimary));
+      const scale = clamp(1.38 - item.slantKm / 110, 0.72, 1.32) * (isSelected ? 1.18 : 1);
+
+      // Glow halo
+      const glowR = isSelected ? 22 : (ac.isHeli ? 15 : 13);
+      const rg = skyCtx.createRadialGradient(p.sx, p.sy, 1, p.sx, p.sy, glowR);
+      rg.addColorStop(0, iconColor);
+      rg.addColorStop(1, 'rgba(0,0,0,0)');
+      skyCtx.fillStyle = rg;
+      skyCtx.beginPath();
+      skyCtx.arc(p.sx, p.sy, glowR, 0, TWOPI);
+      skyCtx.fill();
+
+      // Draw rotated jet or spinning helicopter
+      if (ac.isHeli) {
+        drawHelicopterIcon(skyCtx, p.sx, p.sy, scale, iconColor, isSelected, nowMs);
+      } else {
+        const screenHeading = (fp.visible && Math.hypot(fp.sx - p.sx, fp.sy - p.sy) > 1)
+          ? Math.atan2(fp.sy - p.sy, fp.sx - p.sx) + Math.PI / 2
+          : 0;
+        drawAirplaneIcon(skyCtx, p.sx, p.sy, screenHeading, scale, iconColor, isSelected);
+      }
+
+      // Target bracket when selected
+      if (isSelected) {
+        skyCtx.strokeStyle = cAmber;
+        skyCtx.lineWidth = 1.8;
+        skyCtx.beginPath();
+        skyCtx.arc(p.sx, p.sy, 18, 0, TWOPI);
+        skyCtx.stroke();
+      }
+
+      // Floating aircraft callsign + route + altitude tag
+      const showLabel = isSelected || item.slantKm < 55 || ac.isHeli;
+      if (showLabel) {
+        const cs = ac.flight || ac.r || ac.hex.toUpperCase();
+        const routeStr = (ac.info?.origin?.iata && ac.info?.destination?.iata)
+          ? ` ${ac.info.origin.iata}→${ac.info.destination.iata}`
+          : '';
+        const topLine = `${ac.isHeli ? '🚁 ' : ''}${cs}${routeStr}`;
+        const subLine = `${ac.t || (ac.isHeli ? 'HELI' : 'ACFT')} • ${Math.round(ac.altFt).toLocaleString('pt-BR')} ft • ${item.slantKm.toFixed(1)} km`;
+
+        skyCtx.font = '700 11.5px ' + getComputedStyle(document.body).fontFamily;
+        const w1 = skyCtx.measureText(topLine).width;
+        skyCtx.font = '500 10.5px ui-monospace, monospace';
+        const w2 = skyCtx.measureText(subLine).width;
+        const bw = Math.max(w1, w2) + 14;
+
+        skyCtx.fillStyle = nv ? 'rgba(20,2,2,0.88)' : 'rgba(5,10,20,0.84)';
+        skyCtx.strokeStyle = isSelected ? cAmber : 'rgba(148,163,184,0.28)';
+        skyCtx.lineWidth = 1;
+        skyCtx.beginPath();
+        skyCtx.roundRect(p.sx - bw / 2, p.sy - 47, bw, 31, 6);
+        skyCtx.fill();
+        skyCtx.stroke();
+
+        skyCtx.textAlign = 'center';
+        skyCtx.fillStyle = cText;
+        skyCtx.font = '700 11.5px ' + getComputedStyle(document.body).fontFamily;
+        skyCtx.fillText(topLine, p.sx, p.sy - 37);
+
+        skyCtx.fillStyle = iconColor;
+        skyCtx.font = '500 10.5px ui-monospace, monospace';
+        skyCtx.fillText(subLine, p.sx, p.sy - 23);
+      }
+
+      lastHitTargets.push({ hex: ac.hex, sx: p.sx, sy: p.sy, r: 28 });
+    }
+
+    // 5. CENTER OPTICAL RETICLE ("MIRA") + OFF-SCREEN DIRECTIONAL CHEVRON
+    const cx = w / 2, cy = h / 2;
+    const reticleR = clamp(minDim * 0.14, 48, 76);
+    const lockR = reticleR * 0.38;
+
+    const selItem = state.renderedAircraft.find(x => x.ac.hex === state.selectedHex) || null;
+    let isLocked = false;
+    let arrowInBottomHalf = false;
+
+    const banner = document.getElementById('guidanceBanner');
+    const titleEl = document.getElementById('guidanceTitle');
+    const instrEl = document.getElementById('guidanceInstruction');
+    const subEl = document.getElementById('guidanceSub');
+
+    if (selItem) {
+      const ac = selItem.ac;
+      const tp = projectToScreen(selItem.az, selItem.alt, basis, w, h, focalPx);
+      isLocked = tp.angDeg < 5.2;
+      banner.classList.toggle('locked', isLocked);
+
+      const cs = ac.flight || ac.r || ac.hex.toUpperCase();
+      const airline = inferAirline(ac);
+      const routeShort = (ac.info?.origin?.iata && ac.info?.destination?.iata)
+        ? ` • ${ac.info.origin.iata} → ${ac.info.destination.iata}`
+        : '';
+
+      if (isLocked) {
+        titleEl.textContent = `${ac.isHeli ? 'HELICÓPTERO NA MIRA' : 'AVIÃO NA MIRA'} • ${cs}${routeShort}`;
+        instrEl.textContent = `${airline} • ${inferModel(ac)}`;
+      } else {
+        titleEl.textContent = `RASTREANDO ${ac.isHeli ? 'HELICÓPTERO' : 'VOO'} • ${cs}${routeShort}`;
+        const dAz = signedAngleDeg(selItem.az, state.viewAz);
+        const dAlt = selItem.alt - state.viewAlt;
+        const parts = [];
+        if (Math.abs(dAz) >= 4) parts.push(`Gire ${Math.round(Math.abs(dAz))}° p/ ${dAz > 0 ? 'DIREITA' : 'ESQUERDA'}`);
+        if (Math.abs(dAlt) >= 4) parts.push(`Incline ${Math.round(Math.abs(dAlt))}° p/ ${dAlt > 0 ? 'CIMA' : 'BAIXO'}`);
+        instrEl.textContent = parts.length ? parts.join(' • ') : 'Quase na mira — ajuste fino!';
+      }
+
+      const vArrow = ac.vrateFpm > 200 ? '↗' : (ac.vrateFpm < -200 ? '↘' : '→');
+      subEl.textContent = `${Math.round(ac.altFt).toLocaleString('pt-BR')} ft ${vArrow} • ${Math.round(ac.gsKt * KT_TO_KMH)} km/h • Dist. ${selItem.slantKm.toFixed(1)} km • Elev. ${Math.round(selItem.alt)}°`;
+
+      if (isLocked && !state.wasLocked) playLockBeep();
+      state.wasLocked = isLocked;
+
+      if (!isLocked) {
+        const dirAngle = Math.atan2(-tp.y, tp.x);
+        arrowInBottomHalf = Math.sin(dirAngle) > 0.35;
+        const orbitR = reticleR + 24;
+        const ax = cx + Math.cos(dirAngle) * orbitR;
+        const ay = cy + Math.sin(dirAngle) * orbitR;
+
+        skyCtx.save();
+        skyCtx.translate(ax, ay);
+        skyCtx.rotate(dirAngle);
+        skyCtx.beginPath();
+        skyCtx.moveTo(14, 0);
+        skyCtx.lineTo(-6, -10);
+        skyCtx.lineTo(-2, 0);
+        skyCtx.lineTo(-6, 10);
+        skyCtx.closePath();
+        skyCtx.fillStyle = cAmber;
+        skyCtx.fill();
+        skyCtx.restore();
+
+        skyCtx.fillStyle = cAmber;
+        skyCtx.font = '700 11.5px ' + getComputedStyle(document.body).fontFamily;
+        skyCtx.textAlign = 'center';
+        skyCtx.fillText(`${Math.round(tp.angDeg)}°`, cx + Math.cos(dirAngle) * (orbitR + 24), cy + Math.sin(dirAngle) * (orbitR + 24));
+      }
+    } else {
+      banner.classList.remove('locked');
+      titleEl.textContent = 'AEROMIRA • MIRA CELESTE ADS-B';
+      instrEl.textContent = 'Toque em um avião ou helicóptero para ver rota e modelo';
+      subEl.textContent = `${state.renderedAircraft.length} aeronaves monitoradas no raio de ${state.radiusNm} NM`;
+    }
+
+    // Draw main optical reticle circles & crosshairs
+    const retColor = isLocked ? cGreen : cPrimary;
+    skyCtx.save();
+    skyCtx.strokeStyle = retColor;
+    skyCtx.lineWidth = isLocked ? 2.2 : 1.5;
+
+    for (let i = 0; i < 4; i++) {
+      skyCtx.beginPath();
+      skyCtx.arc(cx, cy, reticleR, i * Math.PI / 2 + 0.18, (i + 1) * Math.PI / 2 - 0.18);
+      skyCtx.stroke();
+    }
+
+    skyCtx.globalAlpha = isLocked ? 0.95 : 0.45;
+    skyCtx.beginPath();
+    skyCtx.arc(cx, cy, lockR, 0, TWOPI);
+    skyCtx.stroke();
+
+    skyCtx.globalAlpha = 0.85;
+    const gap = lockR + 4, tickEnd = reticleR + 12;
+    skyCtx.beginPath();
+    skyCtx.moveTo(cx - tickEnd, cy); skyCtx.lineTo(cx - gap, cy);
+    skyCtx.moveTo(cx + gap, cy); skyCtx.lineTo(cx + tickEnd, cy);
+    skyCtx.moveTo(cx, cy - tickEnd); skyCtx.lineTo(cx, cy - gap);
+    skyCtx.moveTo(cx, cy + gap); skyCtx.lineTo(cx, cy + tickEnd);
+    skyCtx.stroke();
+
+    skyCtx.fillStyle = retColor;
+    skyCtx.beginPath();
+    skyCtx.arc(cx, cy, 2.5, 0, TWOPI);
+    skyCtx.fill();
+
+    const readoutTxt = `AZ ${String(Math.round(state.viewAz)).padStart(3, '0')}° ${cardinalShortPT(state.viewAz)}  •  ALT ${Math.round(state.viewAlt)}°`;
+    const readoutY = arrowInBottomHalf ? (cy - reticleR - 24) : (cy + reticleR + 28);
+    skyCtx.font = '600 11.5px ui-monospace, monospace';
+    const rw = skyCtx.measureText(readoutTxt).width + 16;
+    skyCtx.globalAlpha = 0.88;
+    skyCtx.fillStyle = nv ? 'rgba(20,2,2,0.90)' : 'rgba(5,10,20,0.85)';
+    skyCtx.fillRect(cx - rw / 2, readoutY - 10, rw, 20);
+    skyCtx.globalAlpha = 1;
+    skyCtx.fillStyle = retColor;
+    skyCtx.textAlign = 'center';
+    skyCtx.fillText(readoutTxt, cx, readoutY);
+    skyCtx.restore();
+
+    // 6. Mini All-Sky Polar Radar (360°)
+    drawPolarRadar(nv, cPrimary, cAmber, cHeli, cDim);
+  }
+
+  function drawPolarRadar(nv, cPrimary, cAmber, cHeli, cDim) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = radarCanvas.getBoundingClientRect();
+    const s = rect.width;
+    if (!s) return;
+    if (radarCanvas.width !== Math.round(s * dpr) || radarCanvas.height !== Math.round(s * dpr)) {
+      radarCanvas.width = Math.round(s * dpr);
+      radarCanvas.height = Math.round(s * dpr);
+    }
+    radarCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    radarCtx.clearRect(0, 0, s, s);
+
+    const cx = s / 2, cy = s / 2, R = s * 0.43;
+    const maxDistKm = Math.max(40, state.radiusNm * NM_TO_KM * 0.8);
+
+    radarCtx.strokeStyle = nv ? 'rgba(255,60,60,0.22)' : 'rgba(148,163,184,0.22)';
+    radarCtx.lineWidth = 1;
+    for (const frac of [1, 2 / 3, 1 / 3]) {
+      radarCtx.beginPath();
+      radarCtx.arc(cx, cy, R * frac, 0, TWOPI);
+      radarCtx.stroke();
+    }
+
+    // Sweep line
+    const sweep = ((Date.now() / 1200) % TWOPI);
+    radarCtx.strokeStyle = nv ? 'rgba(255,70,70,0.28)' : 'rgba(56,189,248,0.25)';
+    radarCtx.beginPath();
+    radarCtx.moveTo(cx, cy);
+    radarCtx.lineTo(cx + Math.cos(sweep) * R, cy + Math.sin(sweep) * R);
+    radarCtx.stroke();
+
+    radarCtx.fillStyle = cDim;
+    radarCtx.font = '700 9.5px sans-serif';
+    radarCtx.textAlign = 'center';
+    radarCtx.textBaseline = 'middle';
+    radarCtx.fillText('N', cx, 7);
+    radarCtx.fillText('S', cx, s - 7);
+    radarCtx.fillText('L', s - 7, cy);
+    radarCtx.fillText('O', 7, cy);
+
+    // Current phone FOV cone
+    const coneAz = (state.viewAz - 90) * DEG2RAD;
+    const halfFov = (state.fovDeg * 0.5) * DEG2RAD;
+    radarCtx.fillStyle = nv ? 'rgba(255,55,55,0.22)' : 'rgba(56,189,248,0.22)';
+    radarCtx.beginPath();
+    radarCtx.moveTo(cx, cy);
+    radarCtx.arc(cx, cy, R, coneAz - halfFov, coneAz + halfFov);
+    radarCtx.closePath();
+    radarCtx.fill();
+
+    // Aircraft blips on 360° range radar
+    for (const item of state.renderedAircraft) {
+      const r = R * clamp(item.horizKm / maxDistKm, 0.04, 0.96);
+      const rad = (item.az - 90) * DEG2RAD;
+      const rx = cx + r * Math.cos(rad);
+      const ry = cy + r * Math.sin(rad);
+      const isSel = item.ac.hex === state.selectedHex;
+      radarCtx.fillStyle = isSel ? cAmber : (item.ac.isHeli ? cHeli : cPrimary);
+      radarCtx.beginPath();
+      radarCtx.arc(rx, ry, isSel ? 3.5 : (item.ac.isHeli ? 2.6 : 2.1), 0, TWOPI);
+      radarCtx.fill();
+    }
+  }
+
+  /* ============================================================================
+     11. UI RENDERING (FLIGHT INSPECTOR & LIST)
+     ============================================================================ */
+  function getFilteredAircraft() {
+    const q = (state.searchQuery || '').trim().toLowerCase();
+    return state.renderedAircraft.filter(item => {
+      const ac = item.ac;
+      if (state.filter === 'plane' && ac.isHeli) return false;
+      if (state.filter === 'heli' && !ac.isHeli) return false;
+      if (state.filter === 'low' && ac.altFt > 10000) return false;
+      if (state.filter === 'near' && item.slantKm > 40) return false;
+      if (q) {
+        const hay = [
+          ac.flight, ac.r, ac.t, ac.hex, inferAirline(ac), inferModel(ac),
+          ac.info?.origin?.iata, ac.info?.origin?.city, ac.info?.destination?.iata, ac.info?.destination?.city
+        ].join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderInspector() {
+    const box = document.getElementById('flightInspector');
+    const item = state.renderedAircraft.find(x => x.ac.hex === state.selectedHex);
+    if (!item) {
+      box.classList.remove('visible');
+      return;
+    }
+    const ac = item.ac;
+    box.classList.add('visible');
+
+    const photoEl = document.getElementById('inspPhoto');
+    const photoUrl = ac.info?.aircraft?.photoUrl;
+    if (photoUrl) {
+      if (photoEl.src !== photoUrl) {
+        photoEl.src = photoUrl;
+        photoEl.onload = () => { photoEl.style.display = 'block'; };
+        photoEl.onerror = () => { photoEl.style.display = 'none'; };
+      }
+    } else {
+      photoEl.style.display = 'none';
+    }
+
+    const cs = ac.flight || ac.r || ac.hex.toUpperCase();
+    const iataFlt = ac.info?.callsignIata && ac.info.callsignIata !== cs ? ` (${ac.info.callsignIata})` : '';
+    document.getElementById('inspCallsign').textContent = cs + iataFlt;
+    const typeBadge = document.getElementById('inspTypeBadge');
+    typeBadge.className = ac.isHeli ? 'badge heli' : 'badge plane';
+    typeBadge.textContent = ac.isHeli ? '🚁 Helicóptero' : '✈ Avião';
+    document.getElementById('inspReg').textContent = ac.r || ac.hex.toUpperCase();
+    document.getElementById('inspAirline').textContent = inferAirline(ac);
+    document.getElementById('inspModel').textContent = inferModel(ac);
+
+    // Route: Origin -> Destination
+    const orig = ac.info?.origin;
+    const dest = ac.info?.destination;
+    document.getElementById('inspRouteIcon').textContent = ac.isHeli ? '🚁' : '✈';
+    if (orig && dest) {
+      document.getElementById('inspOrigCode').textContent = orig.iata || orig.icao || '---';
+      document.getElementById('inspOrigCity').textContent = orig.city || 'Origem';
+      document.getElementById('inspOrigName').textContent = orig.name || orig.icao || '';
+
+      document.getElementById('inspDestCode').textContent = dest.iata || dest.icao || '---';
+      document.getElementById('inspDestCity').textContent = dest.city || 'Destino';
+      document.getElementById('inspDestName').textContent = dest.name || dest.icao || '';
+
+      let pct = ac.info.demoProgress;
+      if (pct === undefined && orig.lat && dest.lat) {
+        const total = haversineKm(orig.lat, orig.lon, dest.lat, dest.lon);
+        const flown = haversineKm(orig.lat, orig.lon, ac.lat, ac.lon);
+        pct = total > 10 ? clamp(flown / total, 0.04, 0.96) : 0.5;
+      }
+      const pVal = Math.round((pct || 0.5) * 100);
+      document.getElementById('inspRoutePct').textContent = `${pVal}%`;
+      document.getElementById('inspRouteFill').style.width = `${pVal}%`;
+    } else {
+      document.getElementById('inspOrigCode').textContent = ac.isHeli ? 'VFR' : '---';
+      document.getElementById('inspOrigCity').textContent = ac.isHeli ? 'Voo Visual / Local' : 'Rota não publicada';
+      document.getElementById('inspOrigName').textContent = ac.isHeli ? 'Helicóptero / Corredor' : 'Sem plano de rota no ADS-B';
+      document.getElementById('inspDestCode').textContent = cardinalShortPT(ac.track);
+      document.getElementById('inspDestCity').textContent = `Proa ${Math.round(ac.track)}°`;
+      document.getElementById('inspDestName').textContent = `Rumo ${cardinalPT(ac.track)}`;
+      document.getElementById('inspRoutePct').textContent = '--';
+      document.getElementById('inspRouteFill').style.width = '50%';
+    }
+
+    const altM = Math.round(ac.altFt * FT_TO_M);
+    const kmh = Math.round(ac.gsKt * KT_TO_KMH);
+    const vr = ac.vrateFpm;
+    const vrTxt = vr > 150 ? `↗ +${vr} ft/min` : (vr < -150 ? `↘ ${vr} ft/min` : '→ Nivelado');
+
+    document.getElementById('inspAlt').textContent = `${Math.round(ac.altFt).toLocaleString('pt-BR')} ft (${altM.toLocaleString('pt-BR')} m)`;
+    document.getElementById('inspSpeed').textContent = `${kmh} km/h (${ac.gsKt} kt)`;
+    document.getElementById('inspVrate').textContent = vrTxt;
+    document.getElementById('inspSkyPos').textContent = `${item.slantKm.toFixed(1)} km • Elev. ${Math.round(item.alt)}°`;
+    document.getElementById('inspCountry').textContent = `${ac.r || '—'} • ${ac.info?.aircraft?.ownerCountry || decodeCountry(ac.r, ac.hex)}`;
+    document.getElementById('inspHexSquawk').textContent = `${ac.hex.toUpperCase()} • SQK ${ac.squawk || '----'}`;
+  }
+
+  function renderFlightsList() {
+    const container = document.getElementById('flightsList');
+    const list = getFilteredAircraft();
+    document.getElementById('flightCount').textContent = `${list.length} no raio`;
+
+    if (!list.length) {
+      container.innerHTML = `<div class="hint-box">Nenhuma aeronave encontrada para este filtro no momento. Tente limpar a busca, aumentar o raio na aba <strong>Sensores</strong> ou tocar em <strong>Ao Vivo / Simulação</strong>.</div>`;
+      return;
+    }
+
+    container.innerHTML = list.slice(0, 60).map(item => {
+      const ac = item.ac;
+      const isSel = ac.hex === state.selectedHex;
+      const cs = ac.flight || ac.r || ac.hex.toUpperCase();
+      const airline = inferAirline(ac);
+      const modelShort = ac.t || (ac.isHeli ? 'HELI' : 'ACFT');
+      const routeBadge = (ac.info?.origin?.iata && ac.info?.destination?.iata)
+        ? `<span class="badge amber mono">${ac.info.origin.iata} → ${ac.info.destination.iata}</span>`
+        : `<span class="badge ${ac.isHeli ? 'heli' : 'plane'}">${ac.isHeli ? '🚁 Heli' : modelShort}</span>`;
+      const kmh = Math.round(ac.gsKt * KT_TO_KMH);
+
+      return `
+        <div class="flight-card ${isSel ? 'selected' : ''} ${ac.isHeli ? 'heli' : ''}" data-hex="${ac.hex}">
+          <div class="flight-card-head">
+            <div style="min-width:0;">
+              <div class="flight-callsign mono">
+                <span>${cs}</span>
+                ${ac.r ? `<span style="font-size:11px;font-weight:600;color:var(--text-muted);">${ac.r}</span>` : ''}
+              </div>
+              <div class="flight-airline">${airline} • ${inferModel(ac)}</div>
+            </div>
+            ${routeBadge}
+          </div>
+          <div class="flight-metrics">
+            <div><span class="metric-label">Altitude</span><span class="metric-val">${Math.round(ac.altFt).toLocaleString('pt-BR')} ft</span></div>
+            <div><span class="metric-label">Veloc.</span><span class="metric-val">${kmh} km/h</span></div>
+            <div><span class="metric-label">Distância</span><span class="metric-val">${item.slantKm.toFixed(1)} km</span></div>
+            <div><span class="metric-label">Elevação</span><span class="metric-val">${Math.round(item.alt)}° ${cardinalShortPT(item.az)}</span></div>
+          </div>
+          <div class="flight-subline">
+            <span>Proa ${Math.round(ac.track)}° ${cardinalPT(ac.track)} • ${ac.vrateFpm > 200 ? 'Subindo' : (ac.vrateFpm < -200 ? 'Descendo' : 'Cruzeiro')}</span>
+            <button class="btn sm primary" data-aim-hex="${ac.hex}">Mirar</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function selectAircraft(hex, slewAndClose = false) {
+    const ac = state.aircraftMap.get(hex);
+    if (!ac) return;
+    state.selectedHex = hex;
+    state.wasLocked = false;
+    enrichAircraft(ac);
+    const item = state.renderedAircraft.find(x => x.ac.hex === hex);
+    if (item && slewAndClose && !state.sensorsEnabled) {
+      state.slewTarget = { az: item.az, alt: clamp(item.alt, 2, 88) };
+    }
+    renderInspector();
+    renderFlightsList();
+    if (slewAndClose) {
+      document.getElementById('sidePane').classList.remove('open');
+    }
+  }
+
+  /* ============================================================================
+     12. GPS, CAMERA AR, CALIBRATION & INTERACTIONS
+     ============================================================================ */
+  let toastTimer = null;
+  function showHudToast(msg, isWarn = false) {
+    const el = document.getElementById('hudToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.borderColor = isWarn ? 'var(--accent-amber)' : 'var(--accent-green)';
+    el.style.background = isWarn ? 'rgba(36,22,4,0.94)' : 'rgba(6,36,26,0.92)';
+    el.style.opacity = '1';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 3600);
+  }
+
+  function setObserverLocation(lat, lon, altM, label, isRealGPS = false) {
+    state.lat = lat;
+    state.lon = lon;
+    state.altM = altM || 0;
+    state.locationName = label;
+    state.gpsLocked = isRealGPS;
+    state.magDeclDeg = estimateMagDeclination(lat, lon);
+
+    document.getElementById('inputLat').value = lat.toFixed(4);
+    document.getElementById('inputLon').value = lon.toFixed(4);
+    document.getElementById('gpsLabel').textContent = label;
+    document.getElementById('gpsDot').className = isRealGPS ? 'dot live' : 'dot warn';
+    document.getElementById('teleDecl').textContent = `${state.magDeclDeg >= 0 ? '+' : ''}${state.magDeclDeg.toFixed(1)}°`;
+
+    // Auto-select nearest ATC tower if radio isn't actively playing
+    if (!state.radioPlaying && !state.radioSimMode) {
+      const bestAtc = findBestAtcForContext(null);
+      if (bestAtc) {
+        state.tunedChannel = bestAtc;
+        document.getElementById('radioFreqDisplay').textContent = bestAtc.freq;
+        document.getElementById('radioStationTitle').textContent = bestAtc.name;
+        document.getElementById('atcHudFreq').textContent = `${bestAtc.freq} • ${bestAtc.name}`;
+      }
+    }
+    renderAtcList();
+
+    if (state.demoMode) {
+      activateDemoTraffic('Simulação atualizada para ' + label);
+    } else {
+      fetchLiveFlights();
+    }
+  }
+
+  function requestGPS(silent = false) {
+    if (!navigator.geolocation) {
+      if (!silent) showHudToast('Geolocalização não suportada neste navegador.', true);
+      return;
+    }
+    document.getElementById('gpsLabel').textContent = 'Obtendo GPS...';
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const { latitude, longitude, altitude } = pos.coords;
+        setObserverLocation(latitude, longitude, altitude || 0, `GPS ${latitude.toFixed(2)}°, ${longitude.toFixed(2)}°`, true);
+      },
+      err => {
+        document.getElementById('gpsLabel').textContent = state.locationName;
+        if (!silent) showHudToast('GPS indisponível (' + err.message + '). Selecione sua cidade na lista.', true);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  }
+
+  async function toggleCameraAR() {
+    const video = document.getElementById('cameraFeed');
+    const btn = document.getElementById('btnCamera');
+    if (state.cameraActive) {
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach(t => t.stop());
+        video.srcObject = null;
+      }
+      video.style.display = 'none';
+      state.cameraActive = false;
+      btn.classList.remove('active');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showHudToast('Câmera AR exige HTTPS no navegador do celular.', true);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      video.srcObject = stream;
+      video.style.display = 'block';
+      state.cameraActive = true;
+      btn.classList.add('active');
+    } catch (err) {
+      showHudToast('Não foi possível abrir a câmera traseira: ' + err.message, true);
+    }
+  }
+
+  function calibrateWithSunOrMoon() {
+    const useSun = state.sunPos.alt > 6;
+    const ref = useSun ? state.sunPos : state.moonPos;
+    const refName = useSun ? 'Sol' : 'Lua';
+    if (ref.alt < 0) {
+      showHudToast('Sol e Lua estão abaixo do horizonte agora. Ajuste o controle de bússola na aba Sensores.', true);
+      return;
+    }
+    const delta = signedAngleDeg(ref.az, state.viewAz);
+    const wrapped = signedAngleDeg(state.compassOffsetDeg + delta, 0);
+    const nextOff = Math.round(wrapped * 2) / 2;
+    state.compassOffsetDeg = nextOff;
+    document.getElementById('compassOffset').value = String(nextOff);
+    document.getElementById('compassOffsetVal').textContent = `${nextOff >= 0 ? '+' : ''}${nextOff}°`;
+    if (state.sensorsEnabled) {
+      const snapped = azAltToUnitVec(ref.az, state.viewAlt);
+      state.smoothVec = { ...snapped };
+      state.viewAz = ref.az;
+    } else {
+      state.slewTarget = { az: ref.az, alt: clamp(ref.alt, 5, 85) };
+    }
+    if (navigator.vibrate) navigator.vibrate(40);
+    showHudToast(`Mira alinhada com ${refName} (${cardinalPT(ref.az)} ${Math.round(ref.az)}°) • Ajuste: ${nextOff >= 0 ? '+' : ''}${nextOff}°`);
+    document.getElementById('sidePane').classList.remove('open');
+  }
+
+  // Sky canvas drag + tap-to-select aircraft
+  let dragging = false, movedDist = 0, lastX = 0, lastY = 0;
+  skyCanvas.addEventListener('pointerdown', ev => {
+    dragging = true;
+    movedDist = 0;
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    if (!state.sensorsEnabled) state.slewTarget = null;
+    skyCanvas.setPointerCapture(ev.pointerId);
+  });
+  skyCanvas.addEventListener('pointermove', ev => {
+    if (!dragging) return;
+    const dx = ev.clientX - lastX;
+    const dy = ev.clientY - lastY;
+    movedDist += Math.hypot(dx, dy);
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    if (state.sensorsEnabled) return;
+    const sens = state.fovDeg / Math.min(window.innerWidth, window.innerHeight) * 1.15;
+    const cosAlt = Math.max(0.25, Math.cos(state.viewAlt * DEG2RAD));
+    state.viewAz = normDeg(state.viewAz - (dx * sens) / cosAlt);
+    state.viewAlt = clamp(state.viewAlt + dy * sens, -15, 89);
+  });
+  skyCanvas.addEventListener('pointerup', ev => {
+    if (dragging && movedDist < 8) {
+      const rect = skyCanvas.getBoundingClientRect();
+      const px = ev.clientX - rect.left;
+      const py = ev.clientY - rect.top;
+      let hit = null, bestD = 36;
+      for (const t of lastHitTargets) {
+        const d = Math.hypot(t.sx - px, t.sy - py);
+        if (d < bestD) { bestD = d; hit = t; }
+      }
+      if (hit) {
+        selectAircraft(hit.hex, false);
+        const ac = state.aircraftMap.get(hit.hex);
+        if (ac) showHudToast(`Alvo selecionado: ${ac.flight || ac.r} • ${inferAirline(ac)}`);
+      }
+    }
+    dragging = false;
+  });
+  skyCanvas.addEventListener('pointercancel', () => { dragging = false; });
+
+  /* ============================================================================
+     13. EVENT WIRING
+     ============================================================================ */
+  window.addEventListener('deviceorientationabsolute', ev => handleDeviceOrientation(ev, true), true);
+  window.addEventListener('deviceorientation', ev => { if (state.sensorSource !== 'absolute') handleDeviceOrientation(ev, false); }, true);
+  window.addEventListener('devicemotion', handleDeviceMotion, true);
+
+  document.getElementById('btnSensors').addEventListener('click', toggleSensors);
+  document.getElementById('btnCamera').addEventListener('click', toggleCameraAR);
+  document.getElementById('btnHudCalibrate').addEventListener('click', calibrateWithSunOrMoon);
+  document.getElementById('btnCalibrateCelestial').addEventListener('click', calibrateWithSunOrMoon);
+
+  document.getElementById('btnNight').addEventListener('click', () => {
+    state.nightVision = !state.nightVision;
+    document.body.classList.toggle('night-vision', state.nightVision);
+    document.getElementById('btnNight').classList.toggle('active', state.nightVision);
+  });
+
+  document.getElementById('btnSlewTarget').addEventListener('click', () => {
+    const item = state.renderedAircraft.find(x => x.ac.hex === state.selectedHex);
+    if (!item) return;
+    if (state.sensorsEnabled) {
+      showHudToast(`Alvo em ${cardinalPT(item.az)} (${Math.round(item.az)}°) • Elevação ${Math.round(item.alt)}°. Siga a seta âmbar!`);
+      return;
+    }
+    state.slewTarget = { az: item.az, alt: clamp(item.alt, 2, 88) };
+  });
+
+  document.getElementById('radarWrap').addEventListener('click', () => {
+    const item = state.renderedAircraft.find(x => x.ac.hex === state.selectedHex);
+    if (item && !state.sensorsEnabled) state.slewTarget = { az: item.az, alt: clamp(item.alt, 2, 88) };
+  });
+
+  // Quick ATC button in HUD
+  document.getElementById('btnHudAtc').addEventListener('click', () => {
+    const bar = document.getElementById('atcHudBar');
+    if (window.innerWidth <= 920) {
+      document.getElementById('sidePane').classList.add('open');
+      activateTab('atc');
+    } else {
+      activateTab('atc');
+      bar.classList.toggle('visible');
+    }
+  });
+
+  document.getElementById('btnHudRadioToggle').addEventListener('click', () => {
+    if (state.radioPlaying || state.radioSimMode) stopLiveAtc();
+    else playLiveAtc();
+  });
+
+  // Mobile sheet open/close
+  document.getElementById('btnOpenSheet').addEventListener('click', () => document.getElementById('sidePane').classList.add('open'));
+  document.getElementById('btnCloseSheet').addEventListener('click', () => document.getElementById('sidePane').classList.remove('open'));
+
+  // Tabs
+  function activateTab(tabName) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + tabName));
+  }
+  document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => activateTab(btn.dataset.tab)));
+
+  // Flight inspector actions
+  document.getElementById('btnCloseInspector').addEventListener('click', () => {
+    state.selectedHex = null;
+    renderInspector();
+    renderFlightsList();
+  });
+  document.getElementById('btnInspAim').addEventListener('click', () => {
+    if (state.selectedHex) selectAircraft(state.selectedHex, true);
+  });
+  document.getElementById('btnInspListenAtc').addEventListener('click', () => {
+    const ac = state.selectedHex ? state.aircraftMap.get(state.selectedHex) : null;
+    const best = findBestAtcForContext(ac);
+    activateTab('atc');
+    tuneAtcChannel(best, true);
+  });
+
+  // Flight filters & search
+  document.getElementById('flightSearch').addEventListener('input', ev => {
+    state.searchQuery = ev.target.value;
+    renderFlightsList();
+  });
+  document.getElementById('flightFilters').addEventListener('click', ev => {
+    const chip = ev.target.closest('.chip');
+    if (!chip) return;
+    document.querySelectorAll('#flightFilters .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    state.filter = chip.dataset.filter;
+    renderFlightsList();
+  });
+  document.getElementById('flightsList').addEventListener('click', ev => {
+    const aimBtn = ev.target.closest('button[data-aim-hex]');
+    if (aimBtn) {
+      selectAircraft(aimBtn.dataset.aimHex, true);
+      return;
+    }
+    const card = ev.target.closest('.flight-card[data-hex]');
+    if (card) {
+      selectAircraft(card.dataset.hex, false);
+      document.getElementById('tab-flights').scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+
+  // Live vs Demo toggle
+  const toggleDemoFn = () => {
+    if (state.demoMode) switchToLiveMode();
+    else activateDemoTraffic('Simulação realista ativada manualmente (toque em "Simulação" para voltar ao ADS-B ao vivo).');
+  };
+  document.getElementById('btnToggleDemo').addEventListener('click', toggleDemoFn);
+  document.getElementById('btnSwitchModeSensors').addEventListener('click', toggleDemoFn);
+
+  // ATC Radio controls
+  document.getElementById('btnRadioPlay').addEventListener('click', () => {
+    if (state.radioPlaying) stopLiveAtc();
+    else playLiveAtc();
+  });
+  document.getElementById('btnRadioAutoNearest').addEventListener('click', () => {
+    const ac = state.selectedHex ? state.aircraftMap.get(state.selectedHex) : null;
+    tuneAtcChannel(findBestAtcForContext(ac), true);
+  });
+  document.getElementById('btnRadioSimVoice').addEventListener('click', toggleSimVhf);
+  document.getElementById('btnRefreshAtcList').addEventListener('click', () => {
+    syncLiveAtcDirectory();
+    showHudToast('Lista de frequências VHF atualizada.');
+  });
+  document.getElementById('radioVolume').addEventListener('input', ev => {
+    const v = parseInt(ev.target.value, 10);
+    state.radioVolume = v / 100;
+    document.getElementById('radioVolVal').textContent = `${v}%`;
+    atcAudio.volume = state.radioVolume;
+    if (gainNode) gainNode.gain.value = state.radioVolume;
+  });
+  document.getElementById('chkVhfFilter').addEventListener('change', ev => {
+    state.vhfFilterEnabled = ev.target.checked;
+    connectRadioChain();
+  });
+  document.getElementById('atcFilters').addEventListener('click', ev => {
+    const chip = ev.target.closest('.chip');
+    if (!chip) return;
+    document.querySelectorAll('#atcFilters .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    state.atcFilter = chip.dataset.atcFilter;
+    renderAtcList();
+  });
+  document.getElementById('atcChannelList').addEventListener('click', ev => {
+    const card = ev.target.closest('.atc-channel-card[data-atc-id]');
+    if (!card) return;
+    const ch = state.atcChannels.find(c => c.id === card.dataset.atcId);
+    if (ch) tuneAtcChannel(ch, true);
+  });
+
+  // GPS & Settings controls
+  document.getElementById('btnRequestGPS').addEventListener('click', () => requestGPS(false));
+  document.getElementById('cityPreset').addEventListener('change', ev => {
+    const [lat, lon, alt, ...nameParts] = ev.target.value.split(',');
+    setObserverLocation(parseFloat(lat), parseFloat(lon), parseFloat(alt), nameParts.join(','), false);
+  });
+  document.getElementById('btnApplyCoords').addEventListener('click', () => {
+    const lat = parseFloat(document.getElementById('inputLat').value);
+    const lon = parseFloat(document.getElementById('inputLon').value);
+    if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      showHudToast('Coordenadas inválidas.', true);
+      return;
+    }
+    setObserverLocation(lat, lon, 0, `${lat.toFixed(2)}°, ${lon.toFixed(2)}°`, false);
+  });
+  document.getElementById('radiusSlider').addEventListener('input', ev => {
+    state.radiusNm = parseInt(ev.target.value, 10);
+    document.getElementById('radiusVal').textContent = `${state.radiusNm} NM (${Math.round(state.radiusNm * NM_TO_KM)} km)`;
+  });
+  document.getElementById('radiusSlider').addEventListener('change', () => {
+    if (!state.demoMode) fetchLiveFlights();
+  });
+  document.getElementById('btnForceRefresh').addEventListener('click', () => {
+    if (state.demoMode) switchToLiveMode();
+    else fetchLiveFlights();
+  });
+
+  document.getElementById('compassOffset').addEventListener('input', ev => {
+    state.compassOffsetDeg = parseFloat(ev.target.value);
+    document.getElementById('compassOffsetVal').textContent = `${state.compassOffsetDeg >= 0 ? '+' : ''}${state.compassOffsetDeg}°`;
+  });
+  document.getElementById('fovSlider').addEventListener('input', ev => {
+    state.fovDeg = parseInt(ev.target.value, 10);
+    document.getElementById('fovVal').textContent = `${state.fovDeg}°`;
+  });
+  document.getElementById('chkMagDecl').addEventListener('change', ev => { state.applyMagDecl = ev.target.checked; });
+  document.getElementById('chkAudio').addEventListener('change', ev => { state.audioBeepEnabled = ev.target.checked; });
+  document.getElementById('btnResetCal').addEventListener('click', () => {
+    state.compassOffsetDeg = 0;
+    document.getElementById('compassOffset').value = '0';
+    document.getElementById('compassOffsetVal').textContent = '0°';
+    showHudToast('Ajuste de bússola zerado (0°).');
+  });
+
+  /* ============================================================================
+     14. MAIN ANIMATION LOOP & BOOTSTRAP
+     ============================================================================ */
+  let lastUiRefreshMs = 0;
+
+  function tick() {
+    const nowDate = new Date();
+    const nowMs = nowDate.getTime();
+    const jd = dateToJD(nowDate);
+
+    state.sunPos = sunAzAlt(jd, state.lat, state.lon);
+    state.moonPos = moonAzAlt(jd, state.lat, state.lon);
+
+    // Smooth manual slew animation
+    if (state.slewTarget && !state.sensorsEnabled) {
+      const dAz = signedAngleDeg(state.slewTarget.az, state.viewAz);
+      const dAlt = state.slewTarget.alt - state.viewAlt;
+      if (Math.abs(dAz) < 0.25 && Math.abs(dAlt) < 0.25) {
+        state.viewAz = state.slewTarget.az;
+        state.viewAlt = state.slewTarget.alt;
+        state.slewTarget = null;
+      } else {
+        state.viewAz = normDeg(state.viewAz + dAz * 0.14);
+        state.viewAlt = clamp(state.viewAlt + dAlt * 0.14, -15, 89);
+      }
+    }
+
+    // 60 FPS dead-reckoning aircraft motion & 3D look angles
+    updateInterpolatedAircraft(nowMs);
+
+    // Update top clock & telemetry
+    document.getElementById('clockPill').textContent = nowDate.toLocaleTimeString('pt-BR', { hour12: false });
+    document.getElementById('btnHudCalText').textContent = state.sunPos.alt > 6 ? 'Sol' : 'Lua';
+    document.getElementById('teleAz').textContent = `${state.viewAz.toFixed(1)}° ${cardinalShortPT(state.viewAz)}`;
+    document.getElementById('teleAlt').textContent = `${state.viewAlt >= 0 ? '+' : ''}${state.viewAlt.toFixed(1)}°`;
+    document.getElementById('teleAccel').textContent = `${state.accel.x.toFixed(1)}, ${state.accel.y.toFixed(1)}, ${state.accel.z.toFixed(1)}`;
+
+    drawSkyScene(nowDate);
+    drawAtcSpectrum();
+
+    // Periodically refresh inspector metrics & list distances every 1.2s
+    if (nowMs - lastUiRefreshMs > 1200) {
+      if (state.selectedHex) renderInspector();
+      renderFlightsList();
+      lastUiRefreshMs = nowMs;
+    }
+
+    requestAnimationFrame(tick);
+  }
+
+  // Bootstrap
+  if (location.protocol === 'file:' || location.origin === 'null' || location.protocol === 'about:') {
+    state.demoMode = true;
+  }
+  setObserverLocation(-23.5505, -46.6333, 760, 'São Paulo, SP', false);
+  updateSensorBadge();
+  renderAtcList();
+  if (!state.demoMode) syncLiveAtcDirectory();
+  requestAnimationFrame(tick);
+
+  // Poll live ADS-B every 7 seconds when in Live Mode
+  pollTimer = setInterval(() => {
+    if (!state.demoMode && !document.hidden) fetchLiveFlights();
+  }, 7000);
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
