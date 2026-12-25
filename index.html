@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#05080f" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="description" content="AeroMira — Mira celeste AR com acelerômetro, bússola, GPS, radar ADS-B ao vivo para aviões e helicópteros e rádio ao vivo da Torre (ATC)." />
@@ -1457,8 +1458,9 @@
     </aside>
   </div>
 
-  <!-- HIDDEN LIVE STREAM AUDIO ELEMENT -->
-  <audio id="atcAudio" crossorigin="anonymous" preload="none"></audio>
+  <!-- HIDDEN LIVE STREAM AUDIO ELEMENTS (CORS for WebAudio VHF filter + Direct fallback without CORS) -->
+  <audio id="atcAudio" crossorigin="anonymous" preload="none" playsinline></audio>
+  <audio id="atcAudioDirect" preload="none" playsinline></audio>
 
 <script>
 (() => {
@@ -1808,10 +1810,11 @@
     { id: 'cia-azul', mount: 'JP-136.25', url: 'https://liveatc.com.br/JP-136.25', freq: '136.250 MHz', name: 'Azul Coordenação', desc: 'Rádio operacional Azul Linhas Aéreas', region: 'airline', cat: 'CIA', lat: -23.0074, lon: -47.1344, isHeli: false },
     { id: 'emg-1215', mount: '121.5', url: 'https://liveatc.com.br/121.5', freq: '121.500 MHz', name: 'Frequência Internacional de Emergência', desc: 'VHF Guard 121.5 MHz (Socorro / Mayday)', region: 'airline', cat: 'EMG', lat: -23.5505, lon: -46.6333, isHeli: false },
 
-    // International LiveATC Towers (Verified HTTPS + CORS:*)
-    { id: 'us-jfk', mount: 'kjfk_twr', url: 'https://d.liveatc.net/kjfk_twr', freq: '119.100 MHz', name: 'JFK Tower — Nova York (KJFK)', desc: 'Torre de Controle JFK • Tráfego intenso 24h', region: 'world', cat: 'TWR', lat: 40.6413, lon: -73.7781, isHeli: false },
-    { id: 'jp-hnd', mount: 'rjtt_twr', url: 'https://d.liveatc.net/rjtt_twr', freq: '118.100 MHz', name: 'Tokyo Haneda Tower (RJTT)', desc: 'Torre Haneda • Tóquio, Japão', region: 'world', cat: 'TWR', lat: 35.5494, lon: 139.7798, isHeli: false },
-    { id: 'us-mia', mount: 'kmia_twr', url: 'https://d.liveatc.net/kmia_twr', freq: '118.300 MHz', name: 'Miami Tower (KMIA)', desc: 'Torre Miami • Rota Brasil–EUA', region: 'world', cat: 'TWR', lat: 25.7959, lon: -80.2870, isHeli: false }
+    // International LiveATC Towers (streamed via direct audio element without CORS restrictions)
+    { id: 'us-jfk', mount: 'kjfk_twr', url: 'https://d.liveatc.net/kjfk_twr', freq: '119.100 MHz', name: 'JFK Tower — Nova York (KJFK)', desc: 'Torre de Controle JFK • Tráfego intenso 24h', region: 'world', cat: 'TWR', lat: 40.6413, lon: -73.7781, isHeli: false, noCors: true },
+    { id: 'jp-hnd', mount: 'rjtt_twr', url: 'https://d.liveatc.net/rjtt_twr', freq: '118.100 MHz', name: 'Tokyo Haneda Tower (RJTT)', desc: 'Torre Haneda • Tóquio, Japão', region: 'world', cat: 'TWR', lat: 35.5494, lon: 139.7798, isHeli: false, noCors: true },
+    { id: 'us-ord', mount: 'kord_twr', url: 'https://d.liveatc.net/kord_twr', freq: '120.750 MHz', name: 'Chicago O\'Hare Tower (KORD)', desc: 'Torre O\'Hare • Um dos aeroportos mais movimentados do mundo', region: 'world', cat: 'TWR', lat: 41.9742, lon: -87.9073, isHeli: false, noCors: true },
+    { id: 'ca-yyz', mount: 'cyyz_twr', url: 'https://d.liveatc.net/cyyz_twr', freq: '118.700 MHz', name: 'Toronto Pearson Tower (CYYZ)', desc: 'Torre Toronto • Canadá', region: 'world', cat: 'TWR', lat: 43.6777, lon: -79.6248, isHeli: false, noCors: true }
   ];
 
   /* ============================================================================
@@ -2353,10 +2356,13 @@
      8. LIVE VHF ATC RADIO ENGINE + WEB AUDIO SPECTRUM & SIMULATOR
      ============================================================================ */
   const atcAudio = document.getElementById('atcAudio');
+  const atcAudioDirect = document.getElementById('atcAudioDirect');
   const spectrumCanvas = document.getElementById('atcSpectrum');
   const spectrumCtx = spectrumCanvas.getContext('2d');
   let radioAudioCtx = null, mediaSource = null, analyser = null, bandpass = null, gainNode = null;
   let simAtcTimer = null;
+  let activeAudioEl = atcAudio;
+  let radioPlayToken = 0;
 
   function ensureRadioGraph() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -2376,10 +2382,10 @@
         mediaSource = radioAudioCtx.createMediaElementSource(atcAudio);
         connectRadioChain();
       } catch (_) {
-        // Some browsers disallow re-creating MediaElementSource or tainted streams
+        mediaSource = null;
       }
     }
-    if (radioAudioCtx.state === 'suspended') radioAudioCtx.resume();
+    if (radioAudioCtx.state === 'suspended') radioAudioCtx.resume().catch(() => {});
     return true;
   }
 
@@ -2398,6 +2404,36 @@
     gainNode.connect(radioAudioCtx.destination);
   }
 
+  function resetAudioEl(el) {
+    try {
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    } catch (_) {}
+  }
+
+  function bindAudioLifecycle(el) {
+    el.addEventListener('playing', () => {
+      if (el !== activeAudioEl || !state.radioPlaying) return;
+      setRadioUiState('AO VIVO — Escutando VHF (fica em silêncio quando ninguém fala)', 'live');
+      renderAtcList();
+    });
+    el.addEventListener('waiting', () => {
+      if (el !== activeAudioEl || !state.radioPlaying) return;
+      setRadioUiState('Carregando buffer da torre (2–5s)...', 'warn');
+    });
+    el.addEventListener('error', () => {
+      if (el !== activeAudioEl || !state.radioPlaying) return;
+      // Handled by playLiveAtc promise or late stream drop
+      if (!el.paused) return;
+      state.radioPlaying = false;
+      setRadioUiState('Torre sem sinal no momento — tente outro canal ou "Simular VHF"', 'err');
+      renderAtcList();
+    });
+  }
+  bindAudioLifecycle(atcAudio);
+  bindAudioLifecycle(atcAudioDirect);
+
   function tuneAtcChannel(ch, autoPlay = true) {
     if (!ch) return;
     stopSimVhf();
@@ -2411,45 +2447,92 @@
     if (autoPlay) playLiveAtc();
   }
 
+  async function attemptPlayOn(el, url, token, timeoutMs = 12000) {
+    activeAudioEl = el;
+    el.volume = state.radioVolume;
+    el.src = url;
+    el.load();
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Tempo limite ao conectar na torre')), timeoutMs);
+    });
+    try {
+      await Promise.race([el.play(), timeoutPromise]);
+      clearTimeout(timer);
+      if (token !== radioPlayToken) {
+        resetAudioEl(el);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      clearTimeout(timer);
+      throw err;
+    }
+  }
+
   async function playLiveAtc() {
     stopSimVhf();
     const ch = state.tunedChannel;
     if (!ch) return;
-    state.radioPlaying = true;
-    setRadioUiState('Conectando à torre...', 'warn');
-    document.getElementById('atcHudBar').classList.add('visible');
 
-    try {
-      ensureRadioGraph();
-      atcAudio.volume = state.radioVolume;
-      // Add cache-buster query param for Icecast live mount reconnection
-      const sep = ch.url.includes('?') ? '&' : '?';
-      atcAudio.src = `${ch.url}${sep}t=${Date.now()}`;
-      await atcAudio.play();
-      setRadioUiState('AO VIVO — Aguardando fonia VHF (piloto ↔ torre)', 'live');
-      showHudToast(`Sintonizado: ${ch.freq} — ${ch.name}`);
-    } catch (err) {
-      // Fallback: try without crossorigin/WebAudio graph if CORS tainted audio
+    const token = ++radioPlayToken;
+    resetAudioEl(atcAudio);
+    resetAudioEl(atcAudioDirect);
+
+    state.radioPlaying = true;
+    setRadioUiState('Conectando à torre (aguarde 2–5s)...', 'warn');
+    document.getElementById('atcHudBar').classList.add('visible');
+    renderAtcList();
+
+    const sep = ch.url.includes('?') ? '&' : '?';
+    const liveUrl = `${ch.url}${sep}t=${Date.now()}`;
+
+    // International LiveATC (d.liveatc.net) blocks CORS redirects -> always use direct <audio> without crossorigin!
+    // Brazilian liveatc.com.br supports CORS:* -> try WebAudio VHF filter first, fallback seamlessly to direct <audio>!
+    const useDirectFirst = Boolean(ch.noCors || ch.url.includes('liveatc.net'));
+
+    if (!useDirectFirst) {
       try {
-        atcAudio.removeAttribute('crossorigin');
-        atcAudio.src = ch.url;
-        await atcAudio.play();
-        setRadioUiState('AO VIVO — Escutando frequência VHF', 'live');
-      } catch (err2) {
-        state.radioPlaying = false;
-        setRadioUiState('Stream indisponível aqui — toque em "Simular VHF" ou troque a torre', 'err');
-        showHudToast('Não foi possível conectar ao stream de áudio neste ambiente. Use "Simular VHF" para testar!', true);
+        ensureRadioGraph();
+        const ok = await attemptPlayOn(atcAudio, liveUrl, token, 11000);
+        if (!ok || token !== radioPlayToken) return;
+        setRadioUiState('AO VIVO — Escutando VHF (fica em silêncio quando ninguém fala)', 'live');
+        renderAtcList();
+        showHudToast(`Sintonizado: ${ch.freq} — ${ch.name}`);
+        return;
+      } catch (err) {
+        if (token !== radioPlayToken) return; // User switched channel while buffering — ignore old abort!
+        resetAudioEl(atcAudio);
       }
+    }
+
+    // Direct native playback (works without CORS and on mobile browsers where WebAudio rejects 8 kHz MPEG-2.5)
+    try {
+      if (token !== radioPlayToken) return;
+      setRadioUiState('Conectando em modo direto à torre...', 'warn');
+      const ok = await attemptPlayOn(atcAudioDirect, ch.url, token, 12000);
+      if (!ok || token !== radioPlayToken) return;
+      setRadioUiState('AO VIVO (Modo Direto) — Escutando frequência VHF', 'live');
+      renderAtcList();
+      showHudToast(`Sintonizado: ${ch.freq} — ${ch.name}`);
+    } catch (err2) {
+      if (token !== radioPlayToken) return;
+      resetAudioEl(atcAudioDirect);
+      state.radioPlaying = false;
+      setRadioUiState('Frequência offline ou bloqueada agora — tente outro canal ou "Simular VHF"', 'err');
+      renderAtcList();
+      showHudToast(`Sem sinal em ${ch.name}. Tente outra torre da lista!`, true);
     }
   }
 
   function stopLiveAtc() {
+    radioPlayToken++;
     stopSimVhf();
-    atcAudio.pause();
-    atcAudio.removeAttribute('src');
-    atcAudio.load();
+    resetAudioEl(atcAudio);
+    resetAudioEl(atcAudioDirect);
     state.radioPlaying = false;
     setRadioUiState('Rádio em espera (Standby)', 'off');
+    renderAtcList();
   }
 
   function setRadioUiState(statusText, mode) {
@@ -2486,6 +2569,15 @@
       playBtn.textContent = 'Cancelar';
       playBtn.className = 'btn amber';
       hudBtn.textContent = '...';
+    } else if (mode === 'err') {
+      badge.className = 'badge live';
+      badge.textContent = 'SEM SINAL';
+      playBtn.textContent = 'Tentar Novamente';
+      playBtn.className = 'btn amber';
+      hudBtn.textContent = 'Tentar';
+      hudBtn.className = 'btn sm amber';
+      hudBar.classList.remove('playing');
+      topAtcBtn.classList.remove('active');
     } else {
       badge.className = 'badge muted';
       badge.textContent = 'STANDBY';
@@ -2660,10 +2752,12 @@
 
   function renderAtcList() {
     const container = document.getElementById('atcChannelList');
-    let list = state.atcChannels.map(ch => ({
-      ...ch,
-      distKm: (ch.lat !== undefined) ? Math.round(haversineKm(state.lat, state.lon, ch.lat, ch.lon)) : 9999
-    }));
+    let list = state.atcChannels
+      .filter(ch => ch.online !== false)
+      .map(ch => ({
+        ...ch,
+        distKm: (ch.lat !== undefined) ? Math.round(haversineKm(state.lat, state.lon, ch.lat, ch.lon)) : 9999
+      }));
 
     if (state.atcFilter === 'nearest') {
       list.sort((a, b) => a.distKm - b.distKm);
@@ -2673,11 +2767,16 @@
       list = list.filter(c => c.region === state.atcFilter);
     }
 
+    const liveBadgeTxt = document.getElementById('radioLiveBadge')?.textContent || '';
     document.getElementById('atcCount').textContent = `${list.length} canais`;
     container.innerHTML = list.slice(0, 45).map(ch => {
       const isTuned = state.tunedChannel && state.tunedChannel.id === ch.id;
+      const isLiveNow = isTuned && state.radioPlaying && liveBadgeTxt === 'ON AIR';
+      const isConnecting = isTuned && state.radioPlaying && liveBadgeTxt === 'CONECTANDO';
       const distTxt = ch.distKm < 9000 ? `${ch.distKm} km` : 'Intl';
       const badgeCls = ch.isHeli ? 'heli' : (ch.cat === 'TWR' ? 'amber' : 'plane');
+      const btnCls = isLiveNow ? 'active' : (isConnecting ? 'amber' : 'primary');
+      const btnTxt = isLiveNow ? 'No Ar' : (isConnecting ? '...' : 'Ouvir');
       return `
         <div class="atc-channel-card ${isTuned ? 'tuned' : ''}" data-atc-id="${ch.id}">
           <div style="min-width:0;flex:1;">
@@ -2689,7 +2788,7 @@
             <div style="font-size:12.5px;font-weight:700;color:var(--text-main);margin-top:2px;">${ch.name}</div>
             <div style="font-size:11px;color:var(--text-dim);">${ch.desc}</div>
           </div>
-          <button class="btn sm ${isTuned && state.radioPlaying ? 'active' : 'primary'}">${isTuned && state.radioPlaying ? 'No Ar' : 'Ouvir'}</button>
+          <button class="btn sm ${btnCls}">${btnTxt}</button>
         </div>
       `;
     }).join('');
@@ -2712,7 +2811,7 @@
     const colPeak = nv ? '#ff7755' : '#10b981';
 
     let freqData = null;
-    if (analyser && state.radioPlaying) {
+    if (analyser && state.radioPlaying && activeAudioEl === atcAudio) {
       freqData = new Uint8Array(analyser.frequencyBinCount);
       analyser.getByteFrequencyData(freqData);
     }
@@ -3836,6 +3935,7 @@
     state.radioVolume = v / 100;
     document.getElementById('radioVolVal').textContent = `${v}%`;
     atcAudio.volume = state.radioVolume;
+    atcAudioDirect.volume = state.radioVolume;
     if (gainNode) gainNode.gain.value = state.radioVolume;
   });
   document.getElementById('chkVhfFilter').addEventListener('change', ev => {

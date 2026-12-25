@@ -27,7 +27,7 @@ module.exports = async function handler(req, res) {
       const mount = lu.includes(':8000/') ? lu.split(':8000/')[1] : lu.replace(/^https?:\/\/[^/]+\//, '');
       return {
         mount,
-        url: `https://liveatc.com.br/${encodeURI(mount)}`,
+        url: `https://liveatc.com.br/${mount.split('/').map(encodeURIComponent).join('/')}`,
         name: String(s.server_name || mount).trim(),
         genre: String(s.genre || 'ATC').trim(),
         listeners: Number(s.listeners || 0)

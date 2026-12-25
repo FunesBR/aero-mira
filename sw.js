@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aeromira-v1';
+const CACHE_NAME = 'aeromira-v2';
 const ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', event => {
